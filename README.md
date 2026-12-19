@@ -74,3 +74,41 @@ One-time repository setup:
   genuine promotion into `main`. The branch-policy workflow is in effect once
   it reaches `main`. Enable the required checks only after they can report,
   to avoid locking the bootstrap promotion.
+
+## Desktop updates
+
+Stable desktop builds check the public GitHub release feed on launch. Use
+**Profiles → Updates** to check again. Drafts, pre-releases, unsupported
+platforms and downgrades are excluded. The app does not download or install
+anything at startup. Portable ZIP installs open the official release in the
+system browser; replace your copy manually. Saved profiles and tag caches live
+outside the installed program.
+
+For a signed Velopack installation, **Install and restart** downloads a full
+update, checks that the package ID, version, SHA-256 and byte length match the
+published release asset, and asks the installed updater to apply it. The app
+will not use unsigned portable packages for in-place updates. Install the
+platform's signed installer once when it is offered. Windows and Apple Silicon
+use separate package IDs and feeds. No signing bypass or administrator access
+is requested by this app.
+
+### Release signing configuration (optional, stable only)
+
+Enable a platform only after trusted signing is set up. Store keys in GitHub
+Actions secrets, not in this repo or a chat. Existing unsigned ZIPs and the
+browser fallback remain available without these settings.
+
+- Windows: set repository Actions variable `SIGNED_UPDATES_WINDOWS=true` and
+  provide `UPDATE_WINDOWS_CERT_BASE64` and `UPDATE_WINDOWS_CERT_PASSWORD` for a
+  trusted code-signing PFX supported by SignTool and the runner. The workflow
+  checks the installer's Authenticode signature before upload.
+- macOS: set `SIGNED_UPDATES_MACOS=true`. Set `UPDATE_MAC_APP_IDENTITY` and
+  `UPDATE_MAC_INSTALLER_IDENTITY` to the Developer ID Application and Installer
+  identities. Provide Actions secrets `UPDATE_MAC_APP_CERT_BASE64`,
+  `UPDATE_MAC_INSTALLER_CERT_BASE64`, `UPDATE_MAC_CERT_PASSWORD`,
+  `UPDATE_MAC_NOTARY_KEY_BASE64`, `UPDATE_MAC_NOTARY_KEY_ID` and
+  `UPDATE_MAC_NOTARY_ISSUER`. Both P12 exports use the configured password.
+  The workflow checks the package signature and notarization staple before upload.
+- Test an install and a second signed release update on each platform before
+  relying on the signed path. No signing credential is supplied by the code.
+  See [Velopack signing](https://docs.velopack.io/packaging/signing).

@@ -30,6 +30,9 @@ public sealed class MainWindow : Window
     private bool _enrichWhenSorting = true;
     private bool _transition;
     private bool _closing;
+    private readonly CancellationTokenSource _windowClosed = new();
+    private TextBlock? _updateHint;
+    private string _updateMessage = "";
     private Action? _tick;
 
     public MainWindow()
@@ -40,9 +43,18 @@ public sealed class MainWindow : Window
         MinWidth = 590;
         MinHeight = 490;
         _pulse.Tick += (_, _) => _tick?.Invoke();
-        Opened += async (_, _) => await NavigateAsync(ShowProfilesAsync);
+        Opened += async (_, _) =>
+        {
+            await NavigateAsync(ShowProfilesAsync);
+            var update = await UpdatesWindow.CheckOnLaunchAsync(_windowClosed.Token);
+            if (!_windowClosed.IsCancellationRequested && update is not null)
+            {
+                _updateMessage = $"Update {update.Version} available. Open Updates to review it.";
+                if (_updateHint is not null) _updateHint.Text = _updateMessage;
+            }
+        };
         Closing += OnClosing;
-        Closed += (_, _) => _pulse.Stop();
+        Closed += (_, _) => { _windowClosed.Cancel(); _pulse.Stop(); };
         SetPage("Profiles", Label("Loading…", color: Studio.Muted));
     }
 
@@ -106,8 +118,13 @@ public sealed class MainWindow : Window
         var body = profiles.Count == 0
             ? Label("No saved profiles.", color: Studio.Muted)
             : Table(list, ["Profile", "Input folders"], "*,112");
-        SetPage("Profiles", body,
-            Actions(edit, open, Primary("New profile", () => NavigateAsync(() => ShowFoldersAsync(new Draft())))));
+        var overview = new Grid { RowDefinitions = new RowDefinitions("Auto,*"), RowSpacing = 8 };
+        _updateHint = Label(_updateMessage, 13, color: Studio.Muted);
+        Place(overview, _updateHint, 0);
+        Place(overview, body, 1);
+        SetPage("Profiles", overview, Actions(
+            ActionButton("Updates", async () => await new UpdatesWindow().ShowDialog(this)),
+            edit, open, Primary("New profile", () => NavigateAsync(() => ShowFoldersAsync(new Draft())))));
     }
 
     private Task ShowFoldersAsync(Draft draft)
