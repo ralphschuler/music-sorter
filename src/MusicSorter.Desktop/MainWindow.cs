@@ -436,7 +436,9 @@ public sealed class MainWindow : Window
                         if (!byHash.TryGetValue(track.Sha256, out var updated))
                         {
                             status.Text = $"Checking missing tags online · {++scanned:N0}";
-                            snapshot.Fingerprints.TryGetValue(track.Sha256, out var fingerprint);
+                            snapshot.Fingerprints.TryGetValue(track.Sha256, out var cachedFingerprint);
+                            var fingerprint = cachedFingerprint ??
+                                await ProfileIndexSession.CompleteFingerprintAsync(track, ct);
                             updated = await metadata.EnrichAsync(track.Tags, fingerprint, ct);
                             byHash.Add(track.Sha256, updated);
                             if (updated != track.Tags) enriched++;
