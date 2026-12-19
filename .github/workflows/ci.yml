@@ -2,8 +2,9 @@ name: Build and smoke test
 
 'on':
   pull_request:
+    branches: [next, main]
   push:
-    branches: [main]
+    branches: [next, main]
 
 permissions:
   contents: read

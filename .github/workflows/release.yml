@@ -1,14 +1,14 @@
-name: Publish release archives
+name: Desktop release train
 
 'on':
   push:
-    tags: ['v*']
+    branches: [next, main]
 
 permissions:
   contents: read
 
 concurrency:
-  group: release-${{ github.ref }}
+  group: release-${{ github.ref }}-${{ github.sha }}
   cancel-in-progress: false
 
 env:
@@ -16,8 +16,70 @@ env:
   DOTNET_NOLOGO: '1'
 
 jobs:
+  route:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      pull-requests: read
+    timeout-minutes: 3
+    outputs:
+      release: ${{ steps.check.outputs.release }}
+      version: ${{ steps.check.outputs.version }}
+      channel: ${{ steps.check.outputs.channel }}
+    steps:
+      - name: Resolve release target
+        id: check
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          BRANCH: ${{ github.ref_name }}
+          COMMIT_SHA: ${{ github.sha }}
+          BEFORE_SHA: ${{ github.event.before }}
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          set -euo pipefail
+          if [[ "$BRANCH" == next ]]; then
+            printf 'release=true\nversion=v0.4.%s-next.%s\nchannel=next\n' "$RUN_NUMBER" "${COMMIT_SHA:0:12}" >>"$GITHUB_OUTPUT"
+            exit 0
+          fi
+          [[ "$BRANCH" == main ]]
+          # A direct push, foreign fork named next or unrelated PR may not publish.
+          for delay in 0 2 4 8; do
+            sleep "$delay"
+            prs="$(gh api --paginate --slurp "repos/$GH_REPO/commits/$COMMIT_SHA/pulls?per_page=100")"
+            parent="$(jq -r --arg repo "$GH_REPO" --arg sha "$COMMIT_SHA" '
+              add | map(select(.merged_at != null and .merge_commit_sha == $sha and .base.ref == "main" and
+              .head.ref == "next" and .head.repo.full_name == $repo)) |
+              if length == 1 then .[0].head.sha else empty end' <<<"$prs")"
+            [[ -z "$parent" ]] || break
+          done
+          if [[ -z "$parent" ]]; then
+            echo '::notice::Not a merged same-repository next-to-main promotion. No stable release.'
+            exit 0
+          fi
+          gh api "repos/$GH_REPO/git/commits/$COMMIT_SHA" | jq -e --arg b "$BEFORE_SHA" --arg n "$parent" '
+            [.parents[].sha] == [$b, $n]' >/dev/null || {
+            echo '::error::Promotion requires Create a merge commit, not squash or rebase.'
+            exit 1
+          }
+          # The exact next commit must already have an actual published pre-release.
+          pre="$(gh api "repos/$GH_REPO/git/matching-refs/tags/v0.4." | jq -r --arg sha "$parent" '
+            [.[] | select(.object.sha == $sha and (.ref | contains("-next."))) |
+             .ref | sub("^refs/tags/"; "")] | sort | last // empty')"
+          if [[ -z "$pre" ]] || ! gh release view "$pre" --repo "$GH_REPO" --json isDraft,isPrerelease,assets |
+            jq -e '(.isDraft | not) and .isPrerelease and ([.assets[].name] | sort == ["SHA256SUMS.txt", "music-sorter-macos-arm64.zip", "music-sorter-windows-x64.zip"])' >/dev/null; then
+            echo '::error::The exact next commit does not have a completed pre-release.'
+            exit 1
+          fi
+          printf 'release=true\nversion=v0.4.%s\nchannel=stable\n' "$RUN_NUMBER" >>"$GITHUB_OUTPUT"
+
   package:
     name: Package ${{ matrix.rid }}
+    needs: route
+    if: needs.route.outputs.release == 'true'
+    permissions:
+      contents: read
     strategy:
       fail-fast: false
       matrix:
@@ -31,14 +93,10 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     steps:
-      - name: Require a version tag
-        shell: bash
-        run: |
-          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z]+([.-][0-9A-Za-z]+)*)?$ ]] ||
-            { echo 'Use vMAJOR.MINOR.PATCH or vMAJOR.MINOR.PATCH-prerelease.' >&2; exit 1; }
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+          ref: ${{ github.sha }}
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
         with:
           global-json-file: global.json
@@ -73,6 +131,7 @@ jobs:
         shell: bash
         env:
           ARCHIVE: ${{ matrix.archive }}
+          RELEASE_VERSION: ${{ needs.route.outputs.version }}
         run: |
           set -euo pipefail
           bundle='artifacts/Music Sorter.app'
@@ -93,7 +152,7 @@ jobs:
           </dict>
           </plist>
           PLIST
-          version="${GITHUB_REF_NAME#v}"
+          version="${RELEASE_VERSION#v}"
           version="${version%%-*}"
           /usr/libexec/PlistBuddy -c "Add :CFBundleShortVersionString string $version" "$bundle/Contents/Info.plist"
           /usr/libexec/PlistBuddy -c "Add :CFBundleVersion string $version" "$bundle/Contents/Info.plist"
@@ -107,11 +166,12 @@ jobs:
           retention-days: 7
 
   publish:
-    needs: package
+    needs: [route, package]
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     permissions:
       contents: write
+      statuses: write
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
@@ -132,6 +192,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.route.outputs.version }}
+          CHANNEL: ${{ needs.route.outputs.channel }}
+          COMMIT_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
           notes="$RUNNER_TEMP/music-sorter-release-notes.md"
@@ -145,6 +208,85 @@ jobs:
 
           Chromaprint (`fpcalc`) is optional and is not bundled. Normal sorting uses local tags and original-file hashes without it.
           NOTES
-          flags=()
-          if [[ "$GITHUB_REF_NAME" == *-* ]]; then flags+=(--prerelease); fi
-          gh release create "$GITHUB_REF_NAME" dist/music-sorter-windows-x64.zip dist/music-sorter-macos-arm64.zip dist/SHA256SUMS.txt --repo "$GH_REPO" --verify-tag --title "Music Sorter $GITHUB_REF_NAME" --notes-file "$notes" "${flags[@]}"
+          if gh release view "$VERSION" --repo "$GH_REPO" --json isDraft,assets >"$RUNNER_TEMP/existing.json" 2>/dev/null; then
+            # Reruns must never overwrite public assets or silently re-target a release.
+            actual="$(gh api "repos/$GH_REPO/git/ref/tags/$VERSION" --jq .object.sha)"
+            test "$actual" = "$COMMIT_SHA"
+            jq -e '(.isDraft | not) and ([.assets[].name] | sort == ["SHA256SUMS.txt", "music-sorter-macos-arm64.zip", "music-sorter-windows-x64.zip"])' "$RUNNER_TEMP/existing.json"
+            exit 0
+          fi
+          existing_tag="$(gh api "repos/$GH_REPO/git/matching-refs/tags/$VERSION" | jq -r --arg version "$VERSION" '.[] | select(.ref == "refs/tags/" + $version) | .object.sha')"
+          [[ -z "$existing_tag" || "$existing_tag" == "$COMMIT_SHA" ]]
+          flags=(--latest)
+          if [[ "$CHANNEL" == next ]]; then
+            flags=(--prerelease --latest=false)
+          elif [[ "$(gh api "repos/$GH_REPO/git/ref/heads/main" --jq .object.sha)" != "$COMMIT_SHA" ]]; then
+            flags=(--latest=false)
+          fi
+          gh release create "$VERSION" dist/music-sorter-windows-x64.zip dist/music-sorter-macos-arm64.zip dist/SHA256SUMS.txt --repo "$GH_REPO" --target "$COMMIT_SHA" --draft --title "Music Sorter $VERSION" --notes-file "$notes" "${flags[@]}"
+          gh release edit "$VERSION" --repo "$GH_REPO" --draft=false "${flags[@]}"
+      - name: Mark exact next commit as packaged
+        if: needs.route.outputs.channel == 'next'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.route.outputs.version }}
+          COMMIT_SHA: ${{ github.sha }}
+        run: |
+          gh api --method POST "repos/$GH_REPO/statuses/$COMMIT_SHA" -f state=success \
+            -f context=promotion/pre-release -f description='Tested pre-release is available' \
+            -f target_url="https://github.com/$GH_REPO/releases/tag/$VERSION"
+
+  promotion:
+    name: Maintain the single next-to-main PR
+    needs: [route, publish]
+    if: needs.route.outputs.channel == 'next'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - name: Create or refresh promotion
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.PROMOTION_TOKEN || github.token }}
+          GH_REPO: ${{ github.repository }}
+          COMMIT_SHA: ${{ github.sha }}
+          VERSION: ${{ needs.route.outputs.version }}
+        run: |
+          set -euo pipefail
+          current="$(gh api "repos/$GH_REPO/git/ref/heads/next" --jq .object.sha)"
+          [[ "$current" == "$COMMIT_SHA" ]] || exit 0
+          diff="$(gh api "repos/$GH_REPO/compare/main...$COMMIT_SHA")"
+          if [[ "$(jq -r .ahead_by <<<"$diff")" == 0 ]]; then exit 0; fi
+          title="Promote next to main"
+          body="$RUNNER_TEMP/promotion.md"
+          {
+            printf '## Ready for review\n\n'
+            printf 'Test [pre-release %s](https://github.com/%s/releases/tag/%s) for commit `%s`.\n\n' "$VERSION" "$GH_REPO" "$VERSION" "$COMMIT_SHA"
+            printf 'Use **Create a merge commit**. This branch is updated automatically; nothing is auto-merged.\n\n'
+            printf '## Changes since main\n\n'
+            jq -r '.commits[] | "- `" + (.sha[0:8]) + "` " + (.commit.message | split("\n")[0] | gsub("[[:cntrl:]]"; ""))' <<<"$diff"
+            printf '\n[Compare all changes](https://github.com/%s/compare/main...next)\n' "$GH_REPO"
+          } >"$body"
+          current="$(gh api "repos/$GH_REPO/git/ref/heads/next" --jq .object.sha)"
+          [[ "$current" == "$COMMIT_SHA" ]] || exit 0
+          find_pr() {
+            gh pr list --repo "$GH_REPO" --base main --head next --state open --json number,isCrossRepository --jq '[.[] | select(.isCrossRepository == false)] | first | .number // empty'
+          }
+          number="$(find_pr)"
+          if [[ -z "$number" ]]; then
+            if gh api --method POST "repos/$GH_REPO/pulls" -f base=main -f head=next \
+              -f title="$title" -f body="$(cat "$body")" --jq .html_url; then
+              exit 0
+            fi
+            # A concurrent run or a manual creation may have opened it between list and create.
+            number="$(find_pr)"
+            if [[ -z "$number" ]]; then
+              echo '::error::Allow Actions to create pull requests or configure PROMOTION_TOKEN.'
+              exit 1
+            fi
+          fi
+          gh api --method PATCH "repos/$GH_REPO/pulls/$number" -f title="$title" \
+            -f body="$(cat "$body")" --jq .html_url

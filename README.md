@@ -42,3 +42,35 @@ dotnet publish src/MusicSorter.Desktop -c Release -r win-x64 --self-contained tr
 ## Licensed-file smoke test
 
 The optional end-to-end test accepts a locally prepared JSON array of four or five licensed audio files with `Path`, `Artist`, and `Title`. It needs FFmpeg and Chromaprint `fpcalc`. Run `dotnet run --project tests/MusicSorter.Smoke -- --licensed-fixtures fixtures/manifest.json`. On macOS use a canonical temporary path, such as `TMPDIR=/private/tmp`. Add `--live-lookup` only when sending the public fixture artist/title to MusicBrainz and, if an official AcoustID key is configured, its fingerprint and duration to AcoustID is appropriate. Audio files are never sent or checked into Git.
+
+## Release workflow
+
+Open feature PRs against `next`. After a merge, GitHub builds/tests both desktop
+archives and publishes a pre-release for the exact `next` commit. A successful
+pre-release opens or refreshes one PR from `next` to `main`, with the changelog
+and the exact download link. Review that build, then use **Create a merge commit**
+on the promotion PR. This is one integration commit on the first-parent history
+of `main`, retaining ancestry so that the next promotion only contains new work.
+Feature PRs may still be squash-merged into `next`.
+
+The stable workflow checks the actual merge commit and exact pre-release before
+packaging. Pushing a tag, pushing directly to `main`, and merging a different
+branch do not publish a stable release. Do not delete the `next` branch after promotion.
+
+One-time repository setup:
+
+- Enable **Allow GitHub Actions to create and approve pull requests** to use the
+  built-in workflow token. This workflow does not approve or merge anything.
+  If PR-triggered checks must run without an approval, optionally set
+  `PROMOTION_TOKEN` to a fine-grained token scoped to this repository with
+  Contents read and Pull requests read/write. Do not use a broad account token.
+- Protect `main`: require a pull request, require the GitHub Actions status
+  contexts `promotion/source` and `promotion/pre-release`, disable bypass,
+  and allow only merge commits for `main`. These contexts appear as soon
+  as a valid promotion and its next pre-release have each run. Enable merge
+  commits at the repository level; keep squash enabled for feature PRs.
+  Protect `next` against deletion, and optionally require its feature PR builds.
+- For initial rollout, merge the setup PR into `next` first, then merge its
+  genuine promotion into `main`. The branch-policy workflow is in effect once
+  it reaches `main`. Enable the required checks only after they can report,
+  to avoid locking the bootstrap promotion.
