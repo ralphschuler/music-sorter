@@ -19,12 +19,12 @@ const string standardAssets = """
       {"name":"MusicSorter.Windows-0.4.3-full.nupkg","state":"uploaded","size":44,"browser_download_url":"https://github.com/ralphschuler/music-sorter/releases/download/v0.4.3/MusicSorter.Windows-0.4.3-full.nupkg","digest":"sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"}
     ]
     """;
-var payload = $"""{"tag_name":"v0.4.3","draft":false,"prerelease":false,"assets":{{standardAssets}}}""";
+var updatePayload = "{\"tag_name\":\"v0.4.3\",\"draft\":false,\"prerelease\":false,\"assets\":" + standardAssets + "}";
 using var updateHttp = new HttpClient(new OfflineHandler((request, _) =>
 {
     Assert(request.Method == HttpMethod.Get && request.RequestUri == ReleaseUpdates.Latest &&
         request.Headers.Authorization is null && request.Content is null, "update check only reads public repo metadata");
-    return Task.FromResult(payload);
+    return Task.FromResult(updatePayload);
 }));
 var updates = new ReleaseUpdates(updateHttp);
 var releaseUpdate = await updates.CheckAsync(new Version(0, 4, 2, 0), ReleaseUpdates.WindowsArchive);
@@ -42,12 +42,12 @@ Assert((await updates.CheckAsync(new Version(0, 4, 2), ReleaseUpdates.MacArchive
 Assert(await updates.CheckAsync(new Version(0, 4, 3, 0), ReleaseUpdates.WindowsArchive) is null &&
     await updates.CheckAsync(new Version(0, 5, 0), ReleaseUpdates.WindowsArchive) is null,
     "same version and older releases cannot update");
-var originalUpdatePayload = payload;
-payload = payload.Replace("\"prerelease\":false", "\"prerelease\":true", StringComparison.Ordinal);
+var originalUpdatePayload = updatePayload;
+updatePayload = updatePayload.Replace("\"prerelease\":false", "\"prerelease\":true", StringComparison.Ordinal);
 Assert(await updates.CheckAsync(new Version(0, 4, 2), ReleaseUpdates.WindowsArchive) is null, "pre-releases are excluded");
-payload = originalUpdatePayload.Replace("\"draft\":false", "\"draft\":true", StringComparison.Ordinal);
+updatePayload = originalUpdatePayload.Replace("\"draft\":false", "\"draft\":true", StringComparison.Ordinal);
 Assert(await updates.CheckAsync(new Version(0, 4, 2), ReleaseUpdates.WindowsArchive) is null, "drafts are excluded");
-payload = originalUpdatePayload.Replace("https://github.com/ralphschuler/", "https://example.invalid/ralphschuler/", StringComparison.Ordinal);
+updatePayload = originalUpdatePayload.Replace("https://github.com/ralphschuler/", "https://example.invalid/ralphschuler/", StringComparison.Ordinal);
 Assert(await updates.CheckAsync(new Version(0, 4, 2), ReleaseUpdates.WindowsArchive) is null, "foreign domains are rejected");
 
 var root = Directory.CreateTempSubdirectory("musicsorter-smoke-");
