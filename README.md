@@ -6,6 +6,8 @@ Music-library sorting for Windows, with a native macOS development build. The ap
 2. Open the profile to see its local index. While the profile is open, file changes refresh the index, hashes, local tags and available fingerprints in the background.
 3. Use **Start sorting** to copy the current indexed tracks. Review uncertain matches separately if useful; skipping review does not discard variants. An exact duplicate is not copied a second time.
 
+Naming templates support `{bpm}`, `{album}`, `{isrc}` and ID3v2 fields by frame ID, e.g. `{id3:TBPM}`, `{id3:TKEY}`, `{id3:COMM}` or `{id3:TXXX:MOOD}`. Frame IDs and descriptions are matched without case sensitivity. Repeated distinct values are joined with ` + `; absent values display as `Unknown`. Embedded artwork, arbitrary binary payloads, and frames without a supported string representation are not serialized into paths. A BPM tag is read, not estimated from audio. Tag values cannot add directories.
+
 Existing destination files are never overwritten and original music is not deleted or retagged. A reviewed tag suggestion changes only the exported copy. The optional online review is manual; the live index scans locally only.
 
 | What matches | Result |

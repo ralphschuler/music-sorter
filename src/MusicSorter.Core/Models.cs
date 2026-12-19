@@ -1,6 +1,16 @@
 namespace MusicSorter.Core;
 
-public record TrackTags(string Artist = "", string Title = "", string Genre = "", uint Year = 0);
+public record TrackTags(string Artist = "", string Title = "", string Genre = "", uint Year = 0)
+{
+    public uint Bpm { get; init; }
+    public string Album { get; init; } = "";
+    public string Isrc { get; init; } = "";
+    public string RecordingId { get; init; } = "";
+    public Dictionary<string, string> Id3 { get; init; } = new(StringComparer.Ordinal);
+
+    public static string Id3Key(string id, string? description = null) =>
+        description is null ? id.ToUpperInvariant() : id.ToUpperInvariant() + ":" + description.Trim().ToUpperInvariant();
+}
 
 /// <summary>Metadata adapters must support concurrent reads. Export writes are sequential.</summary>
 public interface ITagStore

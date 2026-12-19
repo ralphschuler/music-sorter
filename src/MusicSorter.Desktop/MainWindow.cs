@@ -17,7 +17,7 @@ namespace MusicSorter.Desktop;
 public sealed class MainWindow : Window
 {
     private const string DefaultPattern = "{artistInitial}/{artist}/{title}";
-    private static readonly string[] Tokens = ["{artistInitial}", "{artist}", "{genre}", "{year}", "{title}", "{fileName}"];
+    private static readonly string[] Tokens = ["{artistInitial}", "{artist}", "{genre}", "{year}", "{bpm}", "{album}", "{isrc}", "{title}", "{fileName}"];
     private readonly TagLibStore _tags = new();
     private readonly DispatcherTimer _pulse = new() { Interval = TimeSpan.FromMilliseconds(125) };
     private readonly Dictionary<(string Path, string Sha256), TrackTags> _approved = new();
@@ -202,7 +202,7 @@ public sealed class MainWindow : Window
         body.Children.Add(Label("Naming pattern", 13, FontWeight.SemiBold));
         body.Children.Add(pattern);
         body.Children.Add(chips);
-        body.Children.Add(Label("Use / to separate folders. The file extension stays the same.", 13, color: Studio.Muted));
+        body.Children.Add(Label("Use / for folders. Examples: {bpm}/{artist}/{title}, {id3:TKEY}, {id3:TXXX:MOOD}. The extension stays the same.", 13, color: Studio.Muted));
         var nameLabel = Label("Profile name", 13, FontWeight.SemiBold);
         nameLabel.Margin = new Thickness(0, 14, 0, 0);
         body.Children.Add(nameLabel);

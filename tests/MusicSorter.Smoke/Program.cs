@@ -56,6 +56,33 @@ try
     var actual = realTags.Read(tagFixture);
     Assert(actual is { Artist: "Sample Artist", Title: "Sample Title", Genre: "Sample Genre", Year: 2024 },
         "real tags round-trip and populated fields are preserved");
+    var id3Fixture = Path.Combine(root.FullName, "id3-fixture.wav");
+    File.Copy(a, id3Fixture);
+    using (var media = TagLib.File.Create(id3Fixture, TagLib.ReadStyle.None))
+    {
+        var id3 = (TagLib.Id3v2.Tag)media.GetTag(TagLib.TagTypes.Id3v2, true);
+        id3.Title = "Fixture";
+        id3.BeatsPerMinute = 128;
+        id3.SetTextFrame("TKEY", "Am");
+        TagLib.Id3v2.UserTextInformationFrame.Get(id3, "Mix Style", true).Text = ["../Club", "Late"];
+        media.Save();
+    }
+    var id3Tags = realTags.Read(id3Fixture);
+    Assert(id3Tags.Bpm == 128 && id3Tags.Id3.GetValueOrDefault("TBPM") == "128",
+        "real ID3 TBPM reads into the BPM alias and generic frame key");
+    var id3Track = tracks[0] with { Source = id3Fixture, Tags = id3Tags };
+    var id3Plan = SortEngine.Plan([id3Track], target, "{bpm}/{ID3:tkey}/{id3:TXXX:mix style}/{id3:TPE4}-{title}");
+    var id3Parts = Path.GetRelativePath(target, id3Plan.Single().Destination!).Split(Path.DirectorySeparatorChar);
+    Assert(id3Parts.SequenceEqual(new[] { "128", "Am", ".._Club + Late", "Unknown-Fixture.wav" }),
+        "generic frame lookups are case-insensitive, keep multiple values, and cannot escape a path segment");
+    Assert(SortEngine.Plan([id3Track], target, "{id3:TBPM}").Single().Destination!.EndsWith("128.wav"),
+        "generic BPM frame is also usable as the file name");
+    try
+    {
+        SortEngine.Plan([id3Track], target, "C:/bad");
+        throw new Exception("drive template should be rejected");
+    }
+    catch (ArgumentException) { }
     var mismatchTarget = Path.Combine(root.FullName, "changed-source");
     var mismatchPlan = SortEngine.Plan([tracks.Single(x => x.Source == a)], mismatchTarget, "{fileName}");
     File.AppendAllText(a, "changed after scan");
