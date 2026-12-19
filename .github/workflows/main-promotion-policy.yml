@@ -1,0 +1,35 @@
+name: Main promotion policy
+
+'on':
+  pull_request_target:
+    branches: [main]
+    types: [opened, reopened, synchronize, edited, ready_for_review]
+
+permissions:
+  contents: read
+  pull-requests: write
+  statuses: write
+
+jobs:
+  source:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: Allow only this repository's next branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          if [[ "$HEAD_REPO" == "$GH_REPO" && "$HEAD_REF" == next ]]; then
+            gh api --method POST "repos/$GH_REPO/statuses/$HEAD_SHA" -f state=success \
+              -f context=promotion/source -f description='Same-repository next to main'
+          else
+            # This job uses trusted base-branch code only. It never checks out a PR.
+            gh pr close "$NUMBER" --repo "$GH_REPO" --comment 'Only next from this repository can be merged into main. Please target next instead.'
+            exit 1
+          fi
