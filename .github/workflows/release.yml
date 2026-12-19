@@ -223,7 +223,7 @@ jobs:
           elif [[ "$(gh api "repos/$GH_REPO/git/ref/heads/main" --jq .object.sha)" != "$COMMIT_SHA" ]]; then
             flags=(--latest=false)
           fi
-          gh release create "$VERSION" dist/music-sorter-windows-x64.zip dist/music-sorter-macos-arm64.zip dist/SHA256SUMS.txt --repo "$GH_REPO" --target "$COMMIT_SHA" --draft --title "Music Sorter $VERSION" --notes-file "$notes" "${flags[@]}"
+          gh release create "$VERSION" dist/music-sorter-windows-x64.zip dist/music-sorter-macos-arm64.zip dist/SHA256SUMS.txt --repo "$GH_REPO" --target "$COMMIT_SHA" --draft --latest=false --title "Music Sorter $VERSION" --notes-file "$notes"
           gh release edit "$VERSION" --repo "$GH_REPO" --draft=false "${flags[@]}"
       - name: Mark exact next commit as packaged
         if: needs.route.outputs.channel == 'next'
