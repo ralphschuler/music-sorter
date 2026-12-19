@@ -6,8 +6,11 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>MusicSorter</AssemblyName>
     <AssemblyTitle>Music Sorter</AssemblyTitle>
+    <MusicSorterReleaseChannel Condition="'$(MusicSorterReleaseChannel)' == ''">development</MusicSorterReleaseChannel>
   </PropertyGroup>
   <ItemGroup>
+    <AssemblyMetadata Include="MusicSorterReleaseChannel" Value="$(MusicSorterReleaseChannel)" />
+    <PackageReference Include="Velopack" Version="1.2.161" />
     <PackageReference Include="Avalonia.Desktop" Version="12.1.6" />
     <PackageReference Include="Avalonia.Themes.Fluent" Version="12.1.6" />
     <ProjectReference Include="../MusicSorter.Core/MusicSorter.Core.csproj" />

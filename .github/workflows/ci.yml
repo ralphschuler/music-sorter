@@ -27,6 +27,7 @@ jobs:
         with:
           persist-credentials: false
       - run: python3 .github/scripts/test_release_route.py
+      - run: bash -n .github/scripts/pack-signed-macos.sh
 
   build:
     name: Build and smoke test (${{ matrix.os }})
@@ -45,6 +46,15 @@ jobs:
           global-json-file: global.json
       - run: dotnet restore MusicSorter.slnx
       - run: dotnet build MusicSorter.slnx -c Release --no-restore
+      - name: Validate Windows packaging script syntax
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $tokens = $null
+          $errors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile(
+            (Join-Path $PWD '.github/scripts/pack-signed-windows.ps1'), [ref]$tokens, [ref]$errors) | Out-Null
+          if ($errors.Count -gt 0) { throw ($errors | Out-String) }
       - name: Run smoke tests (Windows)
         if: runner.os == 'Windows'
         run: dotnet run --project tests/MusicSorter.Smoke -c Release --no-build

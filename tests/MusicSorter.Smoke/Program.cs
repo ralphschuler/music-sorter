@@ -11,6 +11,45 @@ if (Array.IndexOf(args, "--licensed-fixtures") is var fixtureIndex && fixtureInd
     return;
 }
 
+const string fakeDigest = "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd";
+const string standardAssets = """
+    [
+      {"name":"music-sorter-windows-x64.zip","state":"uploaded","size":42,"browser_download_url":"https://github.com/ralphschuler/music-sorter/releases/download/v0.4.3/music-sorter-windows-x64.zip"},
+      {"name":"music-sorter-macos-arm64.zip","state":"uploaded","size":43,"browser_download_url":"https://github.com/ralphschuler/music-sorter/releases/download/v0.4.3/music-sorter-macos-arm64.zip"},
+      {"name":"MusicSorter.Windows-0.4.3-full.nupkg","state":"uploaded","size":44,"browser_download_url":"https://github.com/ralphschuler/music-sorter/releases/download/v0.4.3/MusicSorter.Windows-0.4.3-full.nupkg","digest":"sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"}
+    ]
+    """;
+var payload = $"""{"tag_name":"v0.4.3","draft":false,"prerelease":false,"assets":{{standardAssets}}}""";
+using var updateHttp = new HttpClient(new OfflineHandler((request, _) =>
+{
+    Assert(request.Method == HttpMethod.Get && request.RequestUri == ReleaseUpdates.Latest &&
+        request.Headers.Authorization is null && request.Content is null, "update check only reads public repo metadata");
+    return Task.FromResult(payload);
+}));
+var updates = new ReleaseUpdates(updateHttp);
+var releaseUpdate = await updates.CheckAsync(new Version(0, 4, 2, 0), ReleaseUpdates.WindowsArchive);
+Assert(releaseUpdate is not null && releaseUpdate.Version.Equals(new Version(0, 4, 3)) &&
+    releaseUpdate.Archive.Name == ReleaseUpdates.WindowsArchive &&
+    releaseUpdate.Page.AbsoluteUri.EndsWith("/tag/v0.4.3", StringComparison.Ordinal),
+    "a newer stable release offers the correct Windows ZIP");
+Assert(releaseUpdate!.MatchesManagedPackage("MusicSorter.Windows-0.4.3-full.nupkg", fakeDigest, 44) &&
+    !releaseUpdate.MatchesManagedPackage("MusicSorter.Windows-0.4.3-full.nupkg", fakeDigest, 45) &&
+    !releaseUpdate.MatchesManagedPackage("MusicSorter.Windows-0.4.3-full.nupkg", new string('a', 64), 44) &&
+    !releaseUpdate.MatchesManagedPackage(ReleaseUpdates.WindowsArchive, fakeDigest, 42),
+    "managed updates require exact package, SHA-256 and length");
+Assert((await updates.CheckAsync(new Version(0, 4, 2), ReleaseUpdates.MacArchive))?.Archive.Name == ReleaseUpdates.MacArchive,
+    "Apple Silicon picks its own archive");
+Assert(await updates.CheckAsync(new Version(0, 4, 3, 0), ReleaseUpdates.WindowsArchive) is null &&
+    await updates.CheckAsync(new Version(0, 5, 0), ReleaseUpdates.WindowsArchive) is null,
+    "same version and older releases cannot update");
+var originalUpdatePayload = payload;
+payload = payload.Replace("\"prerelease\":false", "\"prerelease\":true", StringComparison.Ordinal);
+Assert(await updates.CheckAsync(new Version(0, 4, 2), ReleaseUpdates.WindowsArchive) is null, "pre-releases are excluded");
+payload = originalUpdatePayload.Replace("\"draft\":false", "\"draft\":true", StringComparison.Ordinal);
+Assert(await updates.CheckAsync(new Version(0, 4, 2), ReleaseUpdates.WindowsArchive) is null, "drafts are excluded");
+payload = originalUpdatePayload.Replace("https://github.com/ralphschuler/", "https://example.invalid/ralphschuler/", StringComparison.Ordinal);
+Assert(await updates.CheckAsync(new Version(0, 4, 2), ReleaseUpdates.WindowsArchive) is null, "foreign domains are rejected");
+
 var root = Directory.CreateTempSubdirectory("musicsorter-smoke-");
 try
 {

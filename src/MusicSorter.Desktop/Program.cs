@@ -9,8 +9,11 @@ namespace MusicSorter.Desktop;
 internal static class Program
 {
     [STAThread]
-    public static void Main(string[] args) =>
+    public static void Main(string[] args)
+    {
+        Velopack.VelopackApp.Build().SetAutoApplyOnStartup(false).Run();
         AppBuilder.Configure<MusicSorterApp>().UsePlatformDetect().StartWithClassicDesktopLifetime(args);
+    }
 }
 
 public sealed class MusicSorterApp : Application
