@@ -8,7 +8,7 @@ Music-library sorting for Windows, with a native macOS development build. The ap
 
 Naming templates support `{bpm}`, `{album}`, `{isrc}` and ID3v2 fields by frame ID, e.g. `{id3:TBPM}`, `{id3:TKEY}`, `{id3:COMM}` or `{id3:TXXX:MOOD}`. Frame IDs and descriptions are matched without case sensitivity. Repeated distinct values are joined with ` + `; absent values display as `Unknown`. Embedded artwork, arbitrary binary payloads, and frames without a supported string representation are not serialized into paths. A BPM tag is read, not estimated from audio. Tag values cannot add directories.
 
-Existing destination files are never overwritten and original music is not deleted or retagged. A reviewed tag suggestion changes only the exported copy. The optional online review is manual; the live index scans locally only.
+Existing destination files are never overwritten and original music is not deleted or retagged. A reviewed tag suggestion changes only the exported copy. The live index scans locally only. Starting a sort enables online metadata enrichment by default; uncheck the option to sort completely offline. The sort can fill missing tags even when existing tags already satisfy its naming pattern. No tag is overwritten and only staged, verified copies are published.
 
 | What matches | Result |
 | --- | --- |
@@ -16,7 +16,11 @@ Existing destination files are never overwritten and original music is not delet
 | Normalized artist and title, different SHA-256 | Keep distinct files with unique paths, and flag the group as variants. |
 | Audio fingerprint, different SHA-256 | A possible audio match, never permission to discard a file. |
 
-A local fingerprint is computed by the separate Chromaprint `fpcalc` executable and may be stored with the index. Set `MUSIC_SORTER_FPCALC` to its absolute path when it is not available on PATH. Use the official [Chromaprint releases](https://github.com/acoustid/chromaprint/releases) for the target CPU and OS. Local fingerprint calculation does not contact an online service. Online catalog searches are opt-in and never upload audio; [MusicBrainz](https://musicbrainz.org/doc/MusicBrainz_API) uses search metadata, and [AcoustID](https://acoustid.org/webservice) uses a fingerprint and duration. No provider match is proof that two files are interchangeable. AcoustID's free service is noncommercial only.
+### Online tag enrichment
+
+MusicBrainz recording metadata and the optional AcoustID fingerprint identify the recording; existing artist/title, duration and recording identifiers must not conflict. Deezer can contribute album and BPM only when its recording shares the verified ISRC and exact artist/title with compatible duration. Discogs can contribute a non-conflicting genre only for an identified recording, verified release title and matching track/duration; it requires `DISCOGS_API_TOKEN`. AcoustID requires `ACOUSTID_API_KEY`; third-party availability and API terms apply. MusicBrainz, Deezer and Discogs receive limited catalog search fields, not file paths or audio. AcoustID receives the local fingerprint and duration, not audio. No audio is uploaded. Provider timeouts, missing credentials and ambiguous matches are not treated as positive evidence. Artwork and arbitrary provider payloads are not written. See the [Deezer API](https://developers.deezer.com/) and [Discogs API terms](https://support.discogs.com/hc/en-us/articles/360009334593-API-Terms-of-Use).
+
+A local fingerprint is computed by the separate Chromaprint `fpcalc` executable and may be stored with the index. Set `MUSIC_SORTER_FPCALC` to its absolute path when it is not available on PATH. Use the official [Chromaprint releases](https://github.com/acoustid/chromaprint/releases) for the target CPU and OS. Local fingerprint calculation does not contact an online service. The index never uploads audio; the separate sort-time option is shown before sorting. The manually reviewed lookup remains available; [MusicBrainz](https://musicbrainz.org/doc/MusicBrainz_API) uses search metadata, and [AcoustID](https://acoustid.org/webservice) uses a fingerprint and duration. No provider match is proof that two files are interchangeable. AcoustID's free service is noncommercial only.
 
 ## Build and test
 
