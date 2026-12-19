@@ -56,6 +56,33 @@ try
     var actual = realTags.Read(tagFixture);
     Assert(actual is { Artist: "Sample Artist", Title: "Sample Title", Genre: "Sample Genre", Year: 2024 },
         "real tags round-trip and populated fields are preserved");
+    var id3Fixture = Path.Combine(root.FullName, "id3-fixture.wav");
+    File.Copy(a, id3Fixture);
+    using (var media = TagLib.File.Create(id3Fixture, TagLib.ReadStyle.None))
+    {
+        var id3 = (TagLib.Id3v2.Tag)media.GetTag(TagLib.TagTypes.Id3v2, true);
+        id3.Title = "Fixture";
+        id3.BeatsPerMinute = 128;
+        id3.SetTextFrame("TKEY", "Am");
+        TagLib.Id3v2.UserTextInformationFrame.Get(id3, "Mix Style", true).Text = ["../Club", "Late"];
+        media.Save();
+    }
+    var id3Tags = realTags.Read(id3Fixture);
+    Assert(id3Tags.Bpm == 128 && id3Tags.Id3.GetValueOrDefault("TBPM") == "128",
+        "real ID3 TBPM reads into the BPM alias and generic frame key");
+    var id3Track = tracks[0] with { Source = id3Fixture, Tags = id3Tags };
+    var id3Plan = SortEngine.Plan([id3Track], target, "{bpm}/{ID3:tkey}/{id3:TXXX:mix style}/{id3:TPE4}-{title}");
+    var id3Parts = Path.GetRelativePath(target, id3Plan.Single().Destination!).Split(Path.DirectorySeparatorChar);
+    Assert(id3Parts.SequenceEqual(new[] { "128", "Am", ".._Club + Late", "Unknown-Fixture.wav" }),
+        "generic frame lookups are case-insensitive, keep multiple values, and cannot escape a path segment");
+    Assert(SortEngine.Plan([id3Track], target, "{id3:TBPM}").Single().Destination!.EndsWith("128.wav"),
+        "generic BPM frame is also usable as the file name");
+    try
+    {
+        SortEngine.Plan([id3Track], target, "C:/bad");
+        throw new Exception("drive template should be rejected");
+    }
+    catch (ArgumentException) { }
     var mismatchTarget = Path.Combine(root.FullName, "changed-source");
     var mismatchPlan = SortEngine.Plan([tracks.Single(x => x.Source == a)], mismatchTarget, "{fileName}");
     File.AppendAllText(a, "changed after scan");
@@ -90,6 +117,61 @@ try
         .LookupAsync(new AudioFingerprint("AQABsynthetic_", 15) { Raw = [42, 42424242] });
     Assert(acoustId.Single() is { Artist: "Test Artist", Title: "Test Title", Score: .95 },
         "AcoustID response becomes a review candidate");
+
+    const string verifiedRecording = "abc83ccb-10a2-49ce-be9c-eafbcfe0c714";
+    using var recordingHttp = new HttpClient(new OfflineHandler((request, _) =>
+    {
+        Assert(request.RequestUri!.AbsolutePath.EndsWith(verifiedRecording), "catalog lookup resolves exact recording ID");
+        return Task.FromResult("""{"id":"abc83ccb-10a2-49ce-be9c-eafbcfe0c714","title":"Test Title","first-release-date":"2024-02-03","length":15000,"isrcs":["USABC2400001"],"artist-credit":[{"name":"Test Artist"}]}""");
+    }));
+    using var fingerprintHttp = new HttpClient(new OfflineHandler((_, _) => Task.FromResult(
+        """{"status":"ok","results":[{"id":"d89766e1-6c92-478f-9f03-00bff72b22bc","score":0.99,"recordings":[{"id":"abc83ccb-10a2-49ce-be9c-eafbcfe0c714","title":"Test Title","artists":[{"name":"Test Artist"}]}]}]}""")));
+    var providerRequests = new List<string>();
+    using var providerHttp = new HttpClient(new OfflineHandler((request, _) =>
+    {
+        var uri = request.RequestUri!;
+        providerRequests.Add(uri.Host + uri.AbsolutePath);
+        Assert(!Uri.UnescapeDataString(uri.AbsoluteUri).Contains(source), "provider never receives a source path");
+        if (uri.Host == "api.discogs.com")
+            Assert(request.Headers.Authorization?.Scheme == "Discogs" && !uri.Query.Contains("synthetic-token"),
+                "Discogs token is sent in an authorization header, not the URL");
+        return Task.FromResult((uri.Host, uri.AbsolutePath) switch
+        {
+            ("api.deezer.com", "/search") => """{"data":[{"id":42,"title":"Test Title","duration":15,"artist":{"name":"Test Artist"}}]}""",
+            ("api.deezer.com", "/track/42") => """{"id":42,"title":"Test Title","duration":15,"isrc":"USABC2400001","bpm":128.0,"artist":{"name":"Test Artist"},"album":{"title":"Test Album"}}""",
+            ("api.discogs.com", "/database/search") => """{"results":[{"id":17}]}""",
+            ("api.discogs.com", "/releases/17") => """{"title":"Test Album","artists":[{"name":"Test Artist"}],"genres":["Electronic"],"tracklist":[{"title":"Test Title","duration":"0:15"}]}""",
+            _ => throw new InvalidOperationException("Unexpected catalog route")
+        });
+    }));
+    var metadata = new CatalogMetadata(new MusicBrainzClient(recordingHttp),
+        new AcoustIdClient(fingerprintHttp, () => "synthetic-app-key"), providerHttp,
+        () => "synthetic-token", () => "synthetic-app-key");
+    var enoughForSorting = new TrackTags("Test Artist", "Test Title", "", 0);
+    var completedTags = await metadata.EnrichAsync(enoughForSorting, new AudioFingerprint("AQABsynthetic_", 15), default);
+    Assert(completedTags is { Artist: "Test Artist", Title: "Test Title", Album: "Test Album",
+        Bpm: 128, Genre: "Electronic", Year: 2024, Isrc: "USABC2400001" } &&
+        completedTags.Id3.GetValueOrDefault("TBPM") == "128" && providerRequests.Count == 4,
+        "tracks already sortable by artist/title still gain independently confirmed tags from all configured providers");
+    var librarySource = Path.Combine(source, "library-fixture.wav");
+    File.Copy(a, librarySource);
+    var fileHash = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(librarySource)));
+    var enrichOutput = Path.Combine(root.FullName, "enriched-library");
+    var copyPlan = SortEngine.Plan([new Track(librarySource, fileHash, completedTags)], enrichOutput, "{bpm}/{title}");
+    await SortEngine.ExportAsync(source, copyPlan, realTags);
+    var writtenCopy = realTags.Read(copyPlan.Single().Destination!);
+    Assert(writtenCopy is { Bpm: 128, Album: "Test Album", Isrc: "USABC2400001", Genre: "Electronic" } &&
+        writtenCopy.RecordingId == verifiedRecording &&
+        Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(librarySource))) == fileHash,
+        "enriched metadata is read back from the sorted copy and original bytes stay unchanged");
+    File.Delete(librarySource);
+    var knownVariant = enoughForSorting with { Title = "Test Title (Live)" };
+    Assert(await metadata.EnrichAsync(knownVariant, new AudioFingerprint("AQABsynthetic_", 15), default) == knownVariant,
+        "a fingerprint match cannot overwrite or enrich a conflicting local version");
+    var enrichPath = SortEngine.Plan([tracks[0] with { Tags = completedTags }], target, "{id3:TBPM}/{album}/{title}");
+    Assert(Path.GetRelativePath(target, enrichPath.Single().Destination!).Split(Path.DirectorySeparatorChar)
+        .SequenceEqual(new[] { "128", "Test Album", "Test Title.wav" }),
+        "enrichment runs in time for generic path tokens");
 
     var secondSource = Directory.CreateDirectory(Path.Combine(root.FullName, "source-2")).FullName;
     File.Copy(a, Path.Combine(secondSource, "exact.wav"));

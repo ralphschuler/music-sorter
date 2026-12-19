@@ -17,7 +17,7 @@ namespace MusicSorter.Desktop;
 public sealed class MainWindow : Window
 {
     private const string DefaultPattern = "{artistInitial}/{artist}/{title}";
-    private static readonly string[] Tokens = ["{artistInitial}", "{artist}", "{genre}", "{year}", "{title}", "{fileName}"];
+    private static readonly string[] Tokens = ["{artistInitial}", "{artist}", "{genre}", "{year}", "{bpm}", "{album}", "{isrc}", "{title}", "{fileName}"];
     private readonly TagLibStore _tags = new();
     private readonly DispatcherTimer _pulse = new() { Interval = TimeSpan.FromMilliseconds(125) };
     private readonly Dictionary<(string Path, string Sha256), TrackTags> _approved = new();
@@ -27,6 +27,7 @@ public sealed class MainWindow : Window
     private IndexMailbox? _mailbox;
     private ProfileIndexUpdate? _latest;
     private CancellationTokenSource? _sort;
+    private bool _enrichWhenSorting = true;
     private bool _transition;
     private bool _closing;
     private Action? _tick;
@@ -202,7 +203,7 @@ public sealed class MainWindow : Window
         body.Children.Add(Label("Naming pattern", 13, FontWeight.SemiBold));
         body.Children.Add(pattern);
         body.Children.Add(chips);
-        body.Children.Add(Label("Use / to separate folders. The file extension stays the same.", 13, color: Studio.Muted));
+        body.Children.Add(Label("Use / for folders. Examples: {bpm}/{artist}/{title}, {id3:TKEY}, {id3:TXXX:MOOD}. The extension stays the same.", 13, color: Studio.Muted));
         var nameLabel = Label("Profile name", 13, FontWeight.SemiBold);
         nameLabel.Margin = new Thickness(0, 14, 0, 0);
         body.Children.Add(nameLabel);
@@ -254,9 +255,19 @@ public sealed class MainWindow : Window
         var review = ActionButton("Review", () => NavigateAsync(ShowReviewAsync));
         start.IsEnabled = review.IsEnabled = false;
 
-        var body = new Grid { RowDefinitions = new RowDefinitions("Auto,*"), RowSpacing = 8 };
+        var enrichment = new CheckBox
+        {
+            IsChecked = _enrichWhenSorting,
+            Content = "Look up missing tags online when sorting"
+        };
+        enrichment.IsCheckedChanged += (_, _) => _enrichWhenSorting = enrichment.IsChecked == true;
+        var disclosure = Label("MusicBrainz, Deezer and configured Discogs use artist/title and, for Discogs, album; AcoustID uses a local fingerprint and duration. No audio or file paths are sent.", 12, color: Studio.Muted);
+        disclosure.TextWrapping = TextWrapping.Wrap;
+        var body = new Grid { RowDefinitions = new RowDefinitions("Auto,*,Auto,Auto"), RowSpacing = 8 };
         Place(body, status, 0);
         Place(body, Table(list, ["Title", "Artist", "Genre", "Year"], "3*,2*,1.4*,52"), 1);
+        Place(body, enrichment, 2);
+        Place(body, disclosure, 3);
         var edit = ActionButton("Edit profile", () => NavigateAsync(async () =>
         {
             await StopIndexAsync();
@@ -375,7 +386,8 @@ public sealed class MainWindow : Window
             resultList.ItemsSource = recentRows;
             resultList.ItemTemplate = new FuncDataTemplate<string>((value, _) => value is null ? null : Cell(value, trim: false));
             SetName(resultList, "Sort results");
-            var status = Label("Preparing copies…", 13, color: Studio.Muted);
+            var enrich = _enrichWhenSorting;
+            var status = Label(enrich ? "Checking missing tags online…" : "Preparing copies…", 13, color: Studio.Muted);
             var progress = new ProgressBar { IsIndeterminate = true, Height = 7, Minimum = 0 };
             var cancel = ActionButton("Cancel", () =>
             {
@@ -408,7 +420,33 @@ public sealed class MainWindow : Window
             _pulse.Start();
             try
             {
-                var plan = await Task.Run(() => MakePlan(profile, snapshot.Tracks), ct);
+                var tracks = snapshot.Tracks.Select(track =>
+                    _approved.TryGetValue((track.Source, track.Sha256), out var approved)
+                        ? track with { Tags = approved } : track).ToArray();
+                var enriched = 0;
+                if (enrich)
+                {
+                    var scanned = 0;
+                    var metadata = new CatalogMetadata();
+                    var byHash = new Dictionary<string, TrackTags>(StringComparer.OrdinalIgnoreCase);
+                    for (var i = 0; i < tracks.Length; i++)
+                    {
+                        ct.ThrowIfCancellationRequested();
+                        var track = tracks[i];
+                        if (!byHash.TryGetValue(track.Sha256, out var updated))
+                        {
+                            status.Text = $"Checking missing tags online · {++scanned:N0}";
+                            snapshot.Fingerprints.TryGetValue(track.Sha256, out var cachedFingerprint);
+                            var fingerprint = cachedFingerprint ??
+                                await ProfileIndexSession.CompleteFingerprintAsync(track, ct);
+                            updated = await metadata.EnrichAsync(track.Tags, fingerprint, ct);
+                            byHash.Add(track.Sha256, updated);
+                            if (updated != track.Tags) enriched++;
+                        }
+                        tracks[i] = track with { Tags = updated };
+                    }
+                }
+                var plan = await Task.Run(() => SortEngine.Plan(tracks, profile.Output, profile.Template), ct);
                 ct.ThrowIfCancellationRequested();
                 planCount = plan.Count;
                 progress.Maximum = Math.Max(1, planCount);
@@ -421,9 +459,10 @@ public sealed class MainWindow : Window
                     Interlocked.Increment(ref count);
                 });
                 await Task.Run(() => ProfileSorter.ExportAsync(profile, plan, _tags, sink, ct), ct);
+                var online = enrich ? $" · {enriched:N0} tracks with verified tag suggestions" : "";
                 status.Text = attention == 0
-                    ? $"Copied {copied:N0} files. Originals are unchanged."
-                    : $"Copied {copied:N0} files · {attention:N0} need attention. Originals are unchanged.";
+                    ? $"Copied {copied:N0} files{online}. Originals are unchanged."
+                    : $"Copied {copied:N0} files · {attention:N0} need attention{online}. Originals are unchanged.";
             }
             catch (OperationCanceledException)
             {

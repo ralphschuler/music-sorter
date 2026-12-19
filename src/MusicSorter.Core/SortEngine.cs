@@ -297,7 +297,9 @@ public static partial class SortEngine
 
     private static bool HasMetadata(TrackTags tags) =>
         !string.IsNullOrWhiteSpace(tags.Artist) || !string.IsNullOrWhiteSpace(tags.Title) ||
-        !string.IsNullOrWhiteSpace(tags.Genre) || tags.Year is > 0 and <= 9999;
+        !string.IsNullOrWhiteSpace(tags.Genre) || tags.Year is > 0 and <= 9999 ||
+        tags.Bpm > 0 || !string.IsNullOrWhiteSpace(tags.Album) ||
+        !string.IsNullOrWhiteSpace(tags.Isrc) || !string.IsNullOrWhiteSpace(tags.RecordingId);
 
     private static void VerifyMetadata(TrackTags before, TrackTags proposed, TrackTags actual)
     {
@@ -306,7 +308,11 @@ public static partial class SortEngine
         var expectedYear = before.Year != 0 ? before.Year : proposed.Year is > 0 and <= 9999 ? proposed.Year : 0U;
         if (actual.Artist.Trim() != Choose(before.Artist, proposed.Artist) ||
             actual.Title.Trim() != Choose(before.Title, proposed.Title) ||
-            actual.Genre.Trim() != Choose(before.Genre, proposed.Genre) || actual.Year != expectedYear)
+            actual.Genre.Trim() != Choose(before.Genre, proposed.Genre) || actual.Year != expectedYear ||
+            actual.Album.Trim() != Choose(before.Album, proposed.Album) ||
+            actual.Isrc.Trim() != Choose(before.Isrc, proposed.Isrc) ||
+            actual.RecordingId.Trim() != Choose(before.RecordingId, proposed.RecordingId) ||
+            actual.Bpm != (before.Bpm > 0 || before.Id3.ContainsKey("TBPM") ? before.Bpm : proposed.Bpm))
             throw new IOException("The metadata update could not be verified on the staged copy.");
     }
 
@@ -314,14 +320,16 @@ public static partial class SortEngine
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(template);
         var parts = template.Replace('\\', '/').Split('/');
-        if (parts.Length > 32 || parts.Any(s => string.IsNullOrWhiteSpace(s) || s.Trim() is "." or ".." || s.Contains(':')))
+        if (parts.Length > 32 || parts.Any(s => string.IsNullOrWhiteSpace(s) || s.Trim() is "." or ".."))
             throw new ArgumentException("Use a relative template with up to 32 nonempty path parts.", nameof(template));
         foreach (var part in parts)
         {
             foreach (Match token in TemplateToken().Matches(part))
-                if (!KnownTokens.Contains(token.Groups[1].Value))
+                if (!KnownTokens.Contains(token.Groups[1].Value) && !token.Groups[2].Success)
                     throw new ArgumentException($"Unknown template token: {token.Value}", nameof(template));
             var literal = TemplateToken().Replace(part, "");
+            if (literal.Contains(':'))
+                throw new ArgumentException("Literal path parts cannot contain colons.", nameof(template));
             if (literal.Contains('{') || literal.Contains('}'))
                 throw new ArgumentException("Template tokens must use matching braces.", nameof(template));
         }
@@ -330,18 +338,24 @@ public static partial class SortEngine
 
     private static readonly HashSet<string> KnownTokens = new(WindowsPaths)
     {
-        "Artist", "Title", "Genre", "Year", "ArtistInitial", "FileName", "Extension"
+        "Artist", "Title", "Genre", "Year", "Album", "Bpm", "Isrc", "ArtistInitial", "FileName", "Extension"
     };
 
     private static string RenderSegment(string template, Track track)
     {
         return Sanitize(TemplateToken().Replace(template, match =>
         {
-            var value = match.Groups[1].Value.ToLowerInvariant() switch
+            var value = match.Groups[2].Success
+                ? track.Tags.Id3.GetValueOrDefault(TrackTags.Id3Key(match.Groups[2].Value,
+                    match.Groups[3].Success ? match.Groups[3].Value : null))
+                : match.Groups[1].Value.ToLowerInvariant() switch
             {
                 "artist" => track.Tags.Artist,
                 "title" => track.Tags.Title,
                 "genre" => track.Tags.Genre,
+                "album" => track.Tags.Album,
+                "isrc" => track.Tags.Isrc,
+                "bpm" => track.Tags.Bpm == 0 ? "" : track.Tags.Bpm.ToString(CultureInfo.InvariantCulture),
                 "year" => track.Tags.Year == 0 ? "" : track.Tags.Year.ToString(CultureInfo.InvariantCulture),
                 "artistinitial" => string.IsNullOrWhiteSpace(track.Tags.Artist) ? "" :
                     StringInfo.GetNextTextElement(track.Tags.Artist.Trim()).ToUpperInvariant(),
@@ -353,7 +367,7 @@ public static partial class SortEngine
         }));
     }
 
-    [GeneratedRegex(@"\{([A-Za-z]+)\}", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"\{([A-Za-z]+|id3:([A-Z0-9]{4})(?::([^{}:/\\\p{Cc}]{1,120}))?)\}", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex TemplateToken();
 
     [GeneratedRegex(@"\s+", RegexOptions.CultureInvariant)]

@@ -299,6 +299,27 @@ public sealed class ProfileIndexSession : IAsyncDisposable
         .SelectMany(source => rows[source]).DistinctBy(track => track.Source, Paths)
         .OrderBy(track => track.Source, Paths).ThenBy(track => track.Source, StringComparer.Ordinal).ToArray());
 
+    // Sorting may start while the lower-priority index fingerprint pass is still running.
+    public static async Task<AudioFingerprint?> CompleteFingerprintAsync(Track track, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        var executable = ChromaprintFingerprinter.FindInstalledExecutable();
+        if (executable is null) return null;
+        try
+        {
+            await RequireHashAsync(track, ct).ConfigureAwait(false);
+            var fingerprint = await new ChromaprintFingerprinter(executable).ComputeAsync(track.Source, ct).ConfigureAwait(false);
+            await RequireHashAsync(track, ct).ConfigureAwait(false);
+            return fingerprint;
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested &&
+            (IsSourceIssue(ex) || ex is OperationCanceledException or System.Text.Json.JsonException
+             or KeyNotFoundException or FormatException or OverflowException))
+        {
+            return null;
+        }
+    }
+
     private static async Task RequireHashAsync(Track track, CancellationToken ct)
     {
         if (IsLinked(track.Source))

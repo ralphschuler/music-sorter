@@ -73,6 +73,39 @@ public sealed class MusicBrainzClient
         return results;
     }
 
+    internal async Task<VerifiedRecording?> GetRecordingAsync(Guid id, CancellationToken ct)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get,
+            $"https://musicbrainz.org/ws/2/recording/{id:D}?fmt=json&inc=artist-credits+isrcs+genres");
+        request.Headers.UserAgent.ParseAdd("MusicSorter/0.1 (+https://github.com/ralphschuler/music-sorter/issues)");
+        request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+        using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        budget.CancelAfter(TimeSpan.FromSeconds(8));
+        using var response = await RateLimit.SendAsync(client, request, budget.Token).ConfigureAwait(false);
+        response.EnsureSuccessStatusCode();
+        await using var stream = await response.Content.ReadAsStreamAsync(budget.Token).ConfigureAwait(false);
+        using var document = await JsonDocument.ParseAsync(stream, cancellationToken: budget.Token).ConfigureAwait(false);
+        var item = document.RootElement;
+        if (!Guid.TryParse(ReadText(item, "id"), out var actual) || actual != id)
+            return null;
+        var artist = item.TryGetProperty("artist-credit", out var credits) && credits.ValueKind == JsonValueKind.Array
+            ? string.Concat(credits.EnumerateArray().Select(x => ReadText(x, "name") + ReadText(x, "joinphrase"))) : "";
+        var year = ReadText(item, "first-release-date").Split('-')[0];
+        var codes = item.TryGetProperty("isrcs", out var isrcs) && isrcs.ValueKind == JsonValueKind.Array
+            ? isrcs.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.String)
+                .Select(x => CatalogMetadata.NormalizeIsrc(x.GetString())).Where(x => x.Length > 0)
+                .Distinct(StringComparer.Ordinal).ToArray() : [];
+        var genres = item.TryGetProperty("genres", out var g) && g.ValueKind == JsonValueKind.Array
+            ? g.EnumerateArray().Where(x => ReadInteger(x, "count") is > 0)
+                .Select(x => ReadText(x, "name")).Where(x => x.Length > 0)
+                .Distinct(StringComparer.OrdinalIgnoreCase).ToArray() : [];
+        return new VerifiedRecording(actual, new MusicSorter.Core.TrackTags(artist, ReadText(item, "title"),
+            genres.Length == 1 ? genres[0] : "",
+            uint.TryParse(year, NumberStyles.None, CultureInfo.InvariantCulture, out var value) && value <= 9999 ? value : 0)
+            { RecordingId = actual.ToString("D"), Isrc = codes.Length == 1 ? codes[0] : "" },
+            ReadInteger(item, "length") is int length && length > 0 ? length / 1000d : null, codes);
+    }
+
     private static string LimitMetadata(string value)
     {
         ArgumentNullException.ThrowIfNull(value);
