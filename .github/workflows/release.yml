@@ -114,7 +114,9 @@ jobs:
         shell: bash
         env:
           RID: ${{ matrix.rid }}
-        run: dotnet publish src/MusicSorter.Desktop -c Release -r "$RID" --self-contained true -p:DebugType=None -p:DebugSymbols=false -o artifacts/publish
+          RELEASE_VERSION: ${{ needs.route.outputs.version }}
+          RELEASE_CHANNEL: ${{ needs.route.outputs.channel }}
+        run: dotnet publish src/MusicSorter.Desktop -c Release -r "$RID" --self-contained true -p:DebugType=None -p:DebugSymbols=false "-p:Version=${RELEASE_VERSION#v}" "-p:MusicSorterReleaseChannel=$RELEASE_CHANNEL" -o artifacts/publish
       - name: Assemble Windows ZIP
         if: runner.os == 'Windows'
         shell: pwsh
@@ -158,6 +160,38 @@ jobs:
           /usr/libexec/PlistBuddy -c "Add :CFBundleVersion string $version" "$bundle/Contents/Info.plist"
           plutil -lint "$bundle/Contents/Info.plist"
           ditto -c -k --sequesterRsrc --keepParent "$bundle" "artifacts/$ARCHIVE"
+      - name: Build signed Windows installer and update
+        if: runner.os == 'Windows' && needs.route.outputs.channel == 'stable' && vars.SIGNED_UPDATES_WINDOWS == 'true'
+        shell: pwsh
+        env:
+          RELEASE_VERSION: ${{ needs.route.outputs.version }}
+          WINDOWS_CERT_BASE64: ${{ secrets.UPDATE_WINDOWS_CERT_BASE64 }}
+          WINDOWS_CERT_PASSWORD: ${{ secrets.UPDATE_WINDOWS_CERT_PASSWORD }}
+        run: ./.github/scripts/pack-signed-windows.ps1
+
+      - name: Build signed and notarized Mac installer and update
+        if: runner.os == 'macOS' && needs.route.outputs.channel == 'stable' && vars.SIGNED_UPDATES_MACOS == 'true'
+        shell: bash
+        env:
+          RELEASE_VERSION: ${{ needs.route.outputs.version }}
+          MAC_APP_CERT_BASE64: ${{ secrets.UPDATE_MAC_APP_CERT_BASE64 }}
+          MAC_INSTALLER_CERT_BASE64: ${{ secrets.UPDATE_MAC_INSTALLER_CERT_BASE64 }}
+          MAC_CERT_PASSWORD: ${{ secrets.UPDATE_MAC_CERT_PASSWORD }}
+          MAC_NOTARY_KEY_BASE64: ${{ secrets.UPDATE_MAC_NOTARY_KEY_BASE64 }}
+          MAC_NOTARY_KEY_ID: ${{ secrets.UPDATE_MAC_NOTARY_KEY_ID }}
+          MAC_NOTARY_ISSUER: ${{ secrets.UPDATE_MAC_NOTARY_ISSUER }}
+          MAC_APP_IDENTITY: ${{ vars.UPDATE_MAC_APP_IDENTITY }}
+          MAC_INSTALLER_IDENTITY: ${{ vars.UPDATE_MAC_INSTALLER_IDENTITY }}
+        run: bash ./.github/scripts/pack-signed-macos.sh
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: needs.route.outputs.channel == 'stable' && ((runner.os == 'Windows' && vars.SIGNED_UPDATES_WINDOWS == 'true') || (runner.os == 'macOS' && vars.SIGNED_UPDATES_MACOS == 'true'))
+        with:
+          name: update-${{ matrix.rid }}
+          path: artifacts/update/*
+          if-no-files-found: error
+          retention-days: 7
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: release-${{ matrix.rid }}
@@ -178,6 +212,13 @@ jobs:
           pattern: release-*
           merge-multiple: true
           path: dist
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        if: needs.route.outputs.channel == 'stable' && (vars.SIGNED_UPDATES_WINDOWS == 'true' || vars.SIGNED_UPDATES_MACOS == 'true')
+        with:
+          pattern: update-*
+          merge-multiple: true
+          path: dist
+
       - name: Verify archives and calculate SHA-256
         shell: bash
         working-directory: dist
@@ -185,7 +226,10 @@ jobs:
           set -euo pipefail
           unzip -tq music-sorter-windows-x64.zip
           unzip -tq music-sorter-macos-arm64.zip
-          sha256sum music-sorter-windows-x64.zip music-sorter-macos-arm64.zip > SHA256SUMS.txt
+          files=(music-sorter-windows-x64.zip music-sorter-macos-arm64.zip)
+          shopt -s nullglob
+          files+=(MusicSorter.*-full.nupkg releases.*.json music-sorter-*-setup.exe music-sorter-*-installer.pkg)
+          sha256sum "${files[@]}" > SHA256SUMS.txt
           sha256sum --check SHA256SUMS.txt
       - name: Create GitHub release
         shell: bash
@@ -212,18 +256,24 @@ jobs:
             # Reruns must never overwrite public assets or silently re-target a release.
             actual="$(gh api "repos/$GH_REPO/git/ref/tags/$VERSION" --jq .object.sha)"
             test "$actual" = "$COMMIT_SHA"
-            jq -e '(.isDraft | not) and ([.assets[].name] | sort == ["SHA256SUMS.txt", "music-sorter-macos-arm64.zip", "music-sorter-windows-x64.zip"])' "$RUNNER_TEMP/existing.json"
+            jq -e '(.isDraft | not) and ([.assets[].name] | contains(["SHA256SUMS.txt", "music-sorter-macos-arm64.zip", "music-sorter-windows-x64.zip"]))' "$RUNNER_TEMP/existing.json"
             exit 0
           fi
           existing_tag="$(gh api "repos/$GH_REPO/git/matching-refs/tags/$VERSION" | jq -r --arg version "$VERSION" '.[] | select(.ref == "refs/tags/" + $version) | .object.sha')"
           [[ -z "$existing_tag" || "$existing_tag" == "$COMMIT_SHA" ]]
+          if [[ -f dist/releases.win.json || -f dist/releases.osx.json ]]; then
+            printf '\nSigned installers are available where listed. Install once to enable in-app updates.\n' >>"$notes"
+          fi
+          assets=(dist/music-sorter-windows-x64.zip dist/music-sorter-macos-arm64.zip dist/SHA256SUMS.txt)
+          shopt -s nullglob
+          assets+=(dist/MusicSorter.*-full.nupkg dist/releases.*.json dist/music-sorter-*-setup.exe dist/music-sorter-*-installer.pkg)
           flags=(--latest)
           if [[ "$CHANNEL" == next ]]; then
             flags=(--prerelease --latest=false)
           elif [[ "$(gh api "repos/$GH_REPO/git/ref/heads/main" --jq .object.sha)" != "$COMMIT_SHA" ]]; then
             flags=(--latest=false)
           fi
-          gh release create "$VERSION" dist/music-sorter-windows-x64.zip dist/music-sorter-macos-arm64.zip dist/SHA256SUMS.txt --repo "$GH_REPO" --target "$COMMIT_SHA" --draft --latest=false --title "Music Sorter $VERSION" --notes-file "$notes"
+          gh release create "$VERSION" "${assets[@]}" --repo "$GH_REPO" --target "$COMMIT_SHA" --draft --latest=false --title "Music Sorter $VERSION" --notes-file "$notes"
           gh release edit "$VERSION" --repo "$GH_REPO" --draft=false "${flags[@]}"
       - name: Mark exact next commit as packaged
         if: needs.route.outputs.channel == 'next'
