@@ -95,8 +95,8 @@ try
     var actual = realTags.Read(tagFixture);
     Assert(actual is { Artist: "Sample Artist", Title: "Sample Title", Genre: "Sample Genre", Year: 2024 },
         "real tags round-trip and populated fields are preserved");
-    var id3Fixture = Path.Combine(root.FullName, "id3-fixture.wav");
-    File.Copy(a, id3Fixture);
+    var id3Fixture = Path.Combine(root.FullName, "id3-fixture.mp3");
+    WriteMp3(id3Fixture);
     using (var media = TagLib.File.Create(id3Fixture, TagLib.ReadStyle.None))
     {
         var id3 = (TagLib.Id3v2.Tag)media.GetTag(TagLib.TagTypes.Id3v2, true);
@@ -112,14 +112,24 @@ try
     var id3Track = tracks[0] with { Source = id3Fixture, Tags = id3Tags };
     var id3Plan = SortEngine.Plan([id3Track], target, "{bpm}/{ID3:tkey}/{id3:TXXX:mix style}/{id3:TPE4}-{title}");
     var id3Parts = Path.GetRelativePath(target, id3Plan.Single().Destination!).Split(Path.DirectorySeparatorChar);
-    Assert(id3Parts.SequenceEqual(new[] { "128", "Am", ".._Club + Late", "Unknown-Fixture.wav" }),
+    Assert(id3Parts.SequenceEqual(new[] { "128", "Am", ".._Club + Late", "Unknown-Fixture.mp3" }),
         "generic frame lookups are case-insensitive, keep multiple values, and cannot escape a path segment");
-    Assert(SortEngine.Plan([id3Track], target, "{id3:TBPM}").Single().Destination!.EndsWith("128.wav"),
+    Assert(SortEngine.Plan([id3Track], target, "{id3:TBPM}").Single().Destination!.EndsWith("128.mp3"),
         "generic BPM frame is also usable as the file name");
+    var missingTagPlan = SortEngine.Plan([id3Track], target, "{bpm}/{id3:TBPM}/{id3:TXXX:not present}");
+    Assert(Path.GetRelativePath(target, missingTagPlan.Single().Destination!).Split(Path.DirectorySeparatorChar)
+        .SequenceEqual(new[] { "128", "128", "Unknown.mp3" }),
+        "missing ID3 values use the legacy Unknown fallback");
     try
     {
         SortEngine.Plan([id3Track], target, "C:/bad");
         throw new Exception("drive template should be rejected");
+    }
+    catch (ArgumentException) { }
+    try
+    {
+        SortEngine.Plan([id3Track], target, "{id3:TOO-LONG}");
+        throw new Exception("invalid ID3 frame placeholder should be rejected");
     }
     catch (ArgumentException) { }
     var mismatchTarget = Path.Combine(root.FullName, "changed-source");
@@ -336,6 +346,16 @@ static void WriteWave(string path, int baseFrequency)
         var f = baseFrequency * Math.Pow(2, ((note * (baseFrequency == 220 ? 7 : 3)) % 12) / 12.0);
         writer.Write((short)(9000 * Math.Sin(2 * Math.PI * t * f) + 5000 * Math.Sin(2 * Math.PI * t * f * 1.5)));
     }
+}
+
+static void WriteMp3(string path)
+{
+    // A short, deterministic MP3 generated from a 440 Hz sine wave. Keeping the
+    // bytes inline means this synthetic fixture needs neither FFmpeg nor user audio.
+    const string fixture = """
+        SUQzBAAAAAAAIlRTU0UAAAAOAAADTGF2ZjYxLjcuMTAzAAAAAAAAAAAAAAD/+xDEAAAEdBNVVJCAMKYJrzcaIAIAAa05QAABWTo9UFAIBgkB8HwfB8oCAIBhEHwf1Ag7E4f4g3AEk/bAYDgcDgAAAAAAKIkqmRRkCOkCSBaj94UB8BMb8CKUL6gaEvwkDSoKABgwAP/7EsQCg8VYHSAd4AAomwPjQa9oTMwJALxABIYA4Hhn7vamYwOWYcQRJgwAfmBCBgYFIExgXgPFmrSVh5gghmT5xLRhfiimq9Sian4ophhAzHPemfSmaPGbjmJCuJTgm76qMNDjDh0x0//7EMQDg8UEHxgN+yJArYRigb9sSIM+gzCvG+NQzhw06xtDCeBtNcwCBm6odX5rBsmloc/X9CRBiYiZscG7xpiXDtHBX1wb/A7hiahPnCMhniMZmfmZPBiwsweMU+Af+r6KMKETDxwx//sSxAMDxQAfGA37IkC0BCQCvAAFo7M9hjCmHJNNvms0uBvzCXBwNJEBBG8mdvhrhM1ng3+v6HZEIApgPgLmAsC4YMQbRpRMKmgSPeYgIVZg+gXmAqCCYHIGJgagYg0AGL28FI0BIgEC//sQxAKABPw7SBmjgACQhaDDnmAAGC8LCjIInhXB8mWsMWMlNv3IilnHB2N5vJkAREWZhUFfljwswAOAFQxjtE1PET4BaLyT4TYyn6dQ1W6kiAQkJA1Bo99Z3iJMQU1FMy4xMDCqqqo=
+        """;
+    File.WriteAllBytes(path, Convert.FromBase64String(fixture));
 }
 
 sealed class TestTags : ITagStore
