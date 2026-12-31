@@ -20,11 +20,12 @@ pid=$!
 trap 'kill "$pid" 2>/dev/null || true' EXIT
 for i in {1..60}; do
   kill -0 "$pid"
-  if xwininfo -name "Music Sorter" 2>/dev/null | grep -q 'Map State: IsViewable'; then
+  if xdotool search --onlyvisible --name "^Music Sorter$"; then
     exit 0
   fi
   sleep 0.5
 done
+xwininfo -root -tree
 echo 'Music Sorter did not show a window' >&2
 exit 1
 TEST

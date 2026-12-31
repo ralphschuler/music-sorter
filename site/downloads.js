@@ -1,7 +1,6 @@
 const labels = {
   windows: "Download for Windows x64",
   macosArm: "Download for macOS (Apple Silicon)",
-  macosIntel: "Download for macOS (Intel)",
   linuxX64: "Download for Linux x64",
   linuxArm: "Download for Linux ARM64"
 };

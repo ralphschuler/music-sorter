@@ -69,7 +69,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y xvfb xauth x11-utils libfontconfig1 libxrandr2 libxi6 libxcursor1 libice6 libsm6 libgl1
+          sudo apt-get install -y xvfb xauth xdotool x11-utils libfontconfig1 libxrandr2 libxi6 libxcursor1 libice6 libsm6 libgl1
           bash .github/scripts/pack-linux.sh ${{ matrix.rid }}
       - name: Run smoke tests (Windows)
         if: runner.os == 'Windows'
