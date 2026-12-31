@@ -37,6 +37,8 @@ internal sealed class UpdatesWindow : Window
 
     private static string? Archive =>
         OperatingSystem.IsWindows() && RuntimeInformation.ProcessArchitecture == Architecture.X64 ? ReleaseUpdates.WindowsArchive :
+        OperatingSystem.IsLinux() && RuntimeInformation.ProcessArchitecture == Architecture.X64 ? ReleaseUpdates.LinuxX64Archive :
+        OperatingSystem.IsLinux() && RuntimeInformation.ProcessArchitecture == Architecture.Arm64 ? ReleaseUpdates.LinuxArm64Archive :
         OperatingSystem.IsMacOS() && RuntimeInformation.ProcessArchitecture == Architecture.Arm64 ? ReleaseUpdates.MacArchive : null;
 
     internal static async Task<StableRelease?> CheckOnLaunchAsync(CancellationToken ct)
@@ -100,6 +102,13 @@ internal sealed class UpdatesWindow : Window
             if (release is null)
             {
                 _detail.Text = "No newer compatible stable release is available.";
+                return;
+            }
+            if (OperatingSystem.IsLinux())
+            {
+                _target = release.Archive.Download;
+                _download.Content = $"Download {archive}";
+                _detail.Text = $"Version {release.Version} is available. Verify SHA256SUMS.txt on the GitHub release, then extract into a fresh folder and start MusicSorter manually.";
                 return;
             }
             _target = release.Page;

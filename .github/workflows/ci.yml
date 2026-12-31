@@ -35,6 +35,11 @@ jobs:
       fail-fast: false
       matrix:
         os: [windows-2025, macos-15]
+        include:
+          - os: ubuntu-24.04
+            rid: linux-x64
+          - os: ubuntu-24.04-arm
+            rid: linux-arm64
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
@@ -55,6 +60,17 @@ jobs:
           [System.Management.Automation.Language.Parser]::ParseFile(
             (Join-Path $PWD '.github/scripts/pack-signed-windows.ps1'), [ref]$tokens, [ref]$errors) | Out-Null
           if ($errors.Count -gt 0) { throw ($errors | Out-String) }
+      - name: Test and publish Linux desktop
+        if: runner.os == 'Linux'
+        run: |
+          dotnet run --project tests/MusicSorter.Smoke -c Release --no-build
+          dotnet publish src/MusicSorter.Desktop -c Release -r ${{ matrix.rid }} --self-contained true -o artifacts/publish
+      - name: Pack and launch Linux desktop
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb xauth x11-utils libfontconfig1 libxrandr2 libxi6 libxcursor1 libice6 libsm6 libgl1
+          bash .github/scripts/pack-linux.sh ${{ matrix.rid }}
       - name: Run smoke tests (Windows)
         if: runner.os == 'Windows'
         run: dotnet run --project tests/MusicSorter.Smoke -c Release --no-build

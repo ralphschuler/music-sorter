@@ -68,7 +68,7 @@ jobs:
             [.[] | select(.object.sha == $sha and (.ref | contains("-next."))) |
              .ref | sub("^refs/tags/"; "")] | sort | last // empty')"
           if [[ -z "$pre" ]] || ! gh release view "$pre" --repo "$GH_REPO" --json isDraft,isPrerelease,assets |
-            jq -e '(.isDraft | not) and .isPrerelease and ([.assets[].name] | sort == ["SHA256SUMS.txt", "music-sorter-macos-arm64.zip", "music-sorter-windows-x64.zip"])' >/dev/null; then
+            jq -e '(.isDraft | not) and .isPrerelease and ([.assets[].name] | sort == ["SHA256SUMS.txt", "music-sorter-linux-arm64.tar.gz", "music-sorter-linux-x64.tar.gz", "music-sorter-macos-arm64.zip", "music-sorter-windows-x64.zip"])' >/dev/null; then
             echo '::error::The exact next commit does not have a completed pre-release.'
             exit 1
           fi
@@ -84,6 +84,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - os: ubuntu-24.04
+            rid: linux-x64
+            archive: music-sorter-linux-x64.tar.gz
+          - os: ubuntu-24.04-arm
+            rid: linux-arm64
+            archive: music-sorter-linux-arm64.tar.gz
           - os: windows-2025
             rid: win-x64
             archive: music-sorter-windows-x64.zip
@@ -102,8 +108,8 @@ jobs:
           global-json-file: global.json
       - run: dotnet restore MusicSorter.slnx
       - run: dotnet build MusicSorter.slnx -c Release --no-restore
-      - name: Run smoke tests (Windows)
-        if: runner.os == 'Windows'
+      - name: Run smoke tests (Windows and Linux)
+        if: runner.os != 'macOS'
         run: dotnet run --project tests/MusicSorter.Smoke -c Release --no-build
       - name: Run smoke tests (macOS)
         if: runner.os == 'macOS'
@@ -117,6 +123,12 @@ jobs:
           RELEASE_VERSION: ${{ needs.route.outputs.version }}
           RELEASE_CHANNEL: ${{ needs.route.outputs.channel }}
         run: dotnet publish src/MusicSorter.Desktop -c Release -r "$RID" --self-contained true -p:DebugType=None -p:DebugSymbols=false "-p:Version=${RELEASE_VERSION#v}" "-p:MusicSorterReleaseChannel=$RELEASE_CHANNEL" -o artifacts/publish
+      - name: Pack and launch Linux desktop
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb xauth x11-utils libfontconfig1 libxrandr2 libxi6 libxcursor1 libice6 libsm6 libgl1
+          bash .github/scripts/pack-linux.sh ${{ matrix.rid }}
       - name: Assemble Windows ZIP
         if: runner.os == 'Windows'
         shell: pwsh
@@ -226,7 +238,10 @@ jobs:
           set -euo pipefail
           unzip -tq music-sorter-windows-x64.zip
           unzip -tq music-sorter-macos-arm64.zip
-          files=(music-sorter-windows-x64.zip music-sorter-macos-arm64.zip)
+          for arch in arm64 x64; do
+            tar -tzf "music-sorter-linux-$arch.tar.gz" MusicSorter/MusicSorter >/dev/null
+          done
+          files=(music-sorter-windows-x64.zip music-sorter-macos-arm64.zip music-sorter-linux-arm64.tar.gz music-sorter-linux-x64.tar.gz)
           shopt -s nullglob
           files+=(MusicSorter.*-full.nupkg releases.*.json music-sorter-*-setup.exe music-sorter-*-installer.pkg)
           sha256sum "${files[@]}" > SHA256SUMS.txt
@@ -246,7 +261,8 @@ jobs:
           ## Downloads
           - Windows x64: extract the ZIP and open `MusicSorter.exe`.
           - macOS Apple Silicon: extract the ZIP to get `Music Sorter.app`.
-          - `SHA256SUMS.txt` contains the expected hashes for the two archives.
+          - Linux x64 / ARM64 (unsigned): extract the matching tar.gz into a fresh directory and run `./MusicSorter/MusicSorter`. Updates are manual.
+          - `SHA256SUMS.txt` contains the expected hashes for the four archives.
 
           These are self-contained builds, not installers. Windows is unsigned; the macOS build has no Developer ID signing or notarization. OS trust prompts can apply. Do not bypass security warnings for an unverified download.
 
@@ -256,7 +272,7 @@ jobs:
             # Reruns must never overwrite public assets or silently re-target a release.
             actual="$(gh api "repos/$GH_REPO/git/ref/tags/$VERSION" --jq .object.sha)"
             test "$actual" = "$COMMIT_SHA"
-            jq -e '(.isDraft | not) and ([.assets[].name] | contains(["SHA256SUMS.txt", "music-sorter-macos-arm64.zip", "music-sorter-windows-x64.zip"]))' "$RUNNER_TEMP/existing.json"
+            jq -e '(.isDraft | not) and ([.assets[].name] | contains(["SHA256SUMS.txt", "music-sorter-linux-arm64.tar.gz", "music-sorter-linux-x64.tar.gz", "music-sorter-macos-arm64.zip", "music-sorter-windows-x64.zip"]))' "$RUNNER_TEMP/existing.json"
             exit 0
           fi
           existing_tag="$(gh api "repos/$GH_REPO/git/matching-refs/tags/$VERSION" | jq -r --arg version "$VERSION" '.[] | select(.ref == "refs/tags/" + $version) | .object.sha')"
@@ -264,7 +280,7 @@ jobs:
           if [[ -f dist/releases.win.json || -f dist/releases.osx.json ]]; then
             printf '\nSigned installers are available where listed. Install once to enable in-app updates.\n' >>"$notes"
           fi
-          assets=(dist/music-sorter-windows-x64.zip dist/music-sorter-macos-arm64.zip dist/SHA256SUMS.txt)
+          assets=(dist/music-sorter-windows-x64.zip dist/music-sorter-macos-arm64.zip dist/music-sorter-linux-arm64.tar.gz dist/music-sorter-linux-x64.tar.gz dist/SHA256SUMS.txt)
           shopt -s nullglob
           assets+=(dist/MusicSorter.*-full.nupkg dist/releases.*.json dist/music-sorter-*-setup.exe dist/music-sorter-*-installer.pkg)
           flags=(--latest)
