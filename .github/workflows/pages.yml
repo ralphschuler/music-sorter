@@ -3,7 +3,7 @@ name: Deploy project website
 'on':
   push:
     branches: [main]
-    paths: ['site/**', '.github/scripts/downloads.jq', '.github/workflows/pages.yml']
+    paths: ['browser/**', 'site/**', '.github/scripts/downloads.jq', '.github/workflows/pages.yml']
   workflow_run:
     workflows: [Desktop release train]
     branches: [main]
@@ -32,6 +32,9 @@ jobs:
         with:
           persist-credentials: false
           ref: ${{ github.event_name == 'release' && github.event.repository.default_branch || github.sha }}
+      - name: Build local browser app
+        working-directory: browser
+        run: npm ci --ignore-scripts && npm run build
       - name: Build latest complete stable-download manifest
         shell: bash
         env:
