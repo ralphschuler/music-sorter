@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <meta
+    http-equiv="Content-Security-Policy"
+    content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"
+  />
+  <title>Music Sorter · Local web app</title>
+  <style>
+    body {
+      background: #101619;
+      color: #edf3f2;
+      font: 16px/1.6 system-ui;
+      margin: 5vh auto;
+      padding: 0 5%;
+      max-width: 1040px;
+    }
+    header,
+    nav {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+    a,
+    small,
+    output {
+      color: #92e6cc;
+    }
+    h1 {
+      font-size: clamp(2rem, 5vw, 4rem);
+      letter-spacing: -0.05em;
+      margin: 0;
+    }
+    section {
+      background: #1c272c;
+      border-radius: 18px;
+      padding: 24px;
+      margin: 18px 0;
+    }
+    button,
+    input,
+    select {
+      font: inherit;
+      border: 1px solid #547177;
+      background: #101619;
+      color: inherit;
+      border-radius: 8px;
+      padding: 9px 14px;
+      margin: 5px 0;
+    }
+    button {
+      cursor: pointer;
+      font-weight: 600;
+    }
+    button:hover {
+      border-color: #92e6cc;
+    }
+    #sort,
+    #scan {
+      background: #92e6cc;
+      color: #102022;
+    }
+    button:disabled {
+      opacity: 0.45;
+      cursor: default;
+    }
+    input {
+      width: 100%;
+      box-sizing: border-box;
+    }
+    p,
+    td,
+    output {
+      overflow-wrap: anywhere;
+    }
+    p {
+      color: #c0cecf;
+    }
+    table {
+      width: 100%;
+      text-align: left;
+      border-collapse: collapse;
+    }
+    td,
+    th {
+      padding: 10px;
+      border-bottom: 1px solid #354449;
+    }
+    output {
+      display: block;
+      margin-top: 16px;
+    }
+    small {
+      display: block;
+      letter-spacing: 0.1em;
+    }
+  </style>
+  <header>
+    <h1>Music Sorter</h1>
+    <a href="../#builds">Desktop downloads ↗</a>
+  </header>
+  <section id="unsupported">
+    Open this page over HTTPS in desktop Google Chrome or Microsoft Edge with
+    folder access enabled. Other browsers, including Firefox and Safari, are
+    unsupported. You can also
+    <a href="../#builds">download Music Sorter for desktop</a>.
+  </section>
+  <main hidden>
+    <p>
+      All audio stays on this device. Local tags and SHA-256 only. No uploads,
+      online lookup or audio fingerprinting. Scan again after folder changes.
+    </p>
+    <section>
+      <small>01 · LOCAL FOLDERS</small>
+      <button id="add">Add input (read only)</button>
+      <button id="out">Choose output (read &amp; write)</button>
+      <button id="clear">Clear folders</button>
+      <p id="folders"></p>
+      <small>02 · NAMING PROFILE</small>
+      <label
+        >Profile
+        <select id="profiles">
+          <option value="">Default</option>
+        </select></label
+      >
+      <button id="save">Save as…</button>
+      <label
+        >Path template<input id="pattern" maxlength="512" spellcheck="false"
+      /></label>
+      <details>
+        <summary>Available fields</summary>
+        {artist} {artistinitial} {album} {title} {genre} {year} {bpm} {isrc}
+        {filename} {extension} {id3:TBPM}. Use / between folders. Missing values
+        become Unknown. Original extensions are preserved.
+      </details>
+    </section>
+    <nav>
+      <button id="scan">Scan / refresh</button
+      ><button id="sort" disabled>Start sorting · copy</button>
+    </nav>
+    <p>
+      Each export creates a new folder. Keep it untouched while copying.
+      Identical files are skipped within the scan. Variants are kept with hash
+      suffixes.
+    </p>
+    <output role="status"></output>
+    <table>
+      <thead>
+        <tr>
+          <th>Source</th>
+          <th>Decision</th>
+          <th>Destination</th>
+        </tr>
+      </thead>
+      <tbody></tbody>
+    </table>
+  </main>
+  <script type="module" src="./bundle.js"></script>
+</html>
