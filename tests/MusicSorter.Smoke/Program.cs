@@ -16,6 +16,8 @@ const string standardAssets = """
     [
       {"name":"music-sorter-windows-x64.zip","state":"uploaded","size":42,"browser_download_url":"https://github.com/ralphschuler/music-sorter/releases/download/v0.4.3/music-sorter-windows-x64.zip"},
       {"name":"music-sorter-macos-arm64.zip","state":"uploaded","size":43,"browser_download_url":"https://github.com/ralphschuler/music-sorter/releases/download/v0.4.3/music-sorter-macos-arm64.zip"},
+      {"name":"music-sorter-linux-arm64.tar.gz","state":"uploaded","size":43,"browser_download_url":"https://github.com/ralphschuler/music-sorter/releases/download/v0.4.3/music-sorter-linux-arm64.tar.gz"},
+      {"name":"music-sorter-linux-x64.tar.gz","state":"uploaded","size":43,"browser_download_url":"https://github.com/ralphschuler/music-sorter/releases/download/v0.4.3/music-sorter-linux-x64.tar.gz"},
       {"name":"MusicSorter.Windows-0.4.3-full.nupkg","state":"uploaded","size":44,"browser_download_url":"https://github.com/ralphschuler/music-sorter/releases/download/v0.4.3/MusicSorter.Windows-0.4.3-full.nupkg","digest":"sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"}
     ]
     """;
@@ -42,6 +44,16 @@ Assert((await updates.CheckAsync(new Version(0, 4, 2), ReleaseUpdates.MacArchive
 Assert(await updates.CheckAsync(new Version(0, 4, 3, 0), ReleaseUpdates.WindowsArchive) is null &&
     await updates.CheckAsync(new Version(0, 5, 0), ReleaseUpdates.WindowsArchive) is null,
     "same version and older releases cannot update");
+foreach (var linux in new[] { ReleaseUpdates.LinuxX64Archive, ReleaseUpdates.LinuxArm64Archive })
+{
+    var candidate = await updates.CheckAsync(new Version(0, 4, 2), linux);
+    Assert(candidate?.Archive.Download.AbsoluteUri == $"{ReleaseUpdates.Repository}/releases/download/v0.4.3/{linux}",
+        "Linux downloads the matching architecture");
+    var saved = updatePayload;
+    updatePayload = saved.Replace(linux, "other.tar.gz");
+    Assert(await updates.CheckAsync(new Version(0, 4, 2), linux) is null, "no cross-architecture fallback");
+    updatePayload = saved;
+}
 var originalUpdatePayload = updatePayload;
 updatePayload = updatePayload.Replace("\"prerelease\":false", "\"prerelease\":true", StringComparison.Ordinal);
 Assert(await updates.CheckAsync(new Version(0, 4, 2), ReleaseUpdates.WindowsArchive) is null, "pre-releases are excluded");

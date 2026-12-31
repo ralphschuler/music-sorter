@@ -1,0 +1,16 @@
+{
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@noble/hashes": "^2.5.1",
+    "esbuild": "^0.28.2",
+    "music-metadata": "^13.12.0"
+  },
+  "scripts": {
+    "build": "esbuild app.js --bundle --format=esm --outfile=../site/app/bundle.js && cp index.html ../site/app/",
+    "test": "node --test test.js"
+  },
+  "devDependencies": {
+    "playwright": "^1.66.1"
+  }
+}

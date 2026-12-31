@@ -25,14 +25,17 @@ def pull(repo=REPO, branch="next"):
 
 
 class ReleaseRouteTest(unittest.TestCase):
-    def run_route(self, branch="main", prs=(), parents=(BEFORE, NEXT), prerelease=True):
+    def run_route(self, branch="main", prs=(), parents=(BEFORE, NEXT), prerelease=True, extra=False):
         with tempfile.TemporaryDirectory() as tmp:
             directory = Path(tmp)
             data = {"prs": [prs], "parents": {"parents": [{"sha": p} for p in parents]},
                     "tags": [{"ref": "refs/tags/v0.4.10-next.aaaaaaaaaaaa", "object": {"sha": NEXT}}] if prerelease else [],
                     "release": {"isDraft": False, "isPrerelease": True, "assets": [
-                        {"name": name} for name in ("SHA256SUMS.txt", "music-sorter-macos-arm64.zip",
+                        {"name": name} for name in ("SHA256SUMS.txt", "music-sorter-linux-arm64.tar.gz",
+                                                     "music-sorter-linux-x64.tar.gz", "music-sorter-macos-arm64.zip",
                                                      "music-sorter-windows-x64.zip")]}}
+            if extra:
+                data["release"]["assets"].append({"name": "unexpected.zip"})
             (directory / "fixtures.json").write_text(json.dumps(data))
             gh = directory / "gh"
             gh.write_text("""#!/usr/bin/env python3
@@ -80,6 +83,11 @@ print(json.dumps(d[key]))
         r, out = self.run_route(prs=[pull()], parents=(BEFORE,))
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("Create a merge commit", r.stdout)
+        self.assertEqual(out, "")
+
+    def test_extra_asset_blocks_promotion(self):
+        r, out = self.run_route(prs=[pull()], extra=True)
+        self.assertNotEqual(r.returncode, 0)
         self.assertEqual(out, "")
 
     def test_exact_pre_release_required(self):
