@@ -2,20 +2,22 @@ const labels = {
   windows: "Download for Windows x64",
   macosArm: "Download for macOS (Apple Silicon)",
   macosIntel: "Download for macOS (Intel)",
-  linux: "Download for Linux x64"
+  linuxX64: "Download for Linux x64",
+  linuxArm: "Download for Linux ARM64"
 };
 
 export function platformFromClient(client = navigator) {
   const platform = String(client.userAgentData?.platform || client.platform || client.userAgent || "").toLowerCase();
+  if (/android/i.test(client.userAgent || "")) return null;
   if (platform.includes("win")) return "windows";
   if (platform.includes("linux")) return "linux";
   return platform.includes("mac") ? "macos" : null;
 }
 
-export function macArchitecture(hints) {
-  const architecture = String(hints?.architecture || "").toLowerCase();
-  if (architecture.includes("arm")) return "macosArm";
-  if (architecture.includes("x86") || architecture.includes("intel")) return "macosIntel";
+export function linuxArchitecture(hints) {
+  if (hints?.bitness !== "64") return null;
+  if (hints.architecture === "arm") return "linuxArm";
+  if (hints.architecture === "x86") return "linuxX64";
   return null;
 }
 
@@ -26,12 +28,12 @@ function showMenu(menu, trigger, open) {
 
 async function resolveChoice() {
   const platform = platformFromClient();
-  if (platform !== "macos") return platform;
-  // Safari and privacy-restricted browsers often report "Intel Mac" for Apple
-  // Silicon. Only an explicit Client Hint is trusted to choose a Mac binary.
+  if (platform === "windows") return platform;
+  if (!platform) return null;
   try {
-    const hints = await navigator.userAgentData?.getHighEntropyValues?.(["architecture"]);
-    return macArchitecture(hints);
+    const hints = await navigator.userAgentData?.getHighEntropyValues?.(["architecture", "bitness"]);
+    if (platform === "linux") return linuxArchitecture(hints);
+    return hints?.architecture === "arm" ? "macosArm" : null;
   } catch { return null; }
 }
 
@@ -55,7 +57,7 @@ async function mount() {
       link.dataset.platform = key;
       return [link];
     });
-    if (links.length !== 4) throw new Error("incomplete stable release");
+    if (!links.length) throw new Error("incomplete stable release");
     menu.replaceChildren(...links);
     const choice = await resolveChoice();
     const selected = choice && assets[choice];

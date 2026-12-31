@@ -22,9 +22,12 @@ public sealed class ReleaseUpdates(HttpClient http)
     public const string WindowsArchive = "music-sorter-windows-x64.zip";
     public const string MacArchive = "music-sorter-macos-arm64.zip";
 
+    public const string LinuxX64Archive = "music-sorter-linux-x64.tar.gz";
+    public const string LinuxArm64Archive = "music-sorter-linux-arm64.tar.gz";
+
     public async Task<StableRelease?> CheckAsync(Version installed, string archive, CancellationToken ct = default)
     {
-        if (archive is not (WindowsArchive or MacArchive))
+        if (archive is not (WindowsArchive or MacArchive or LinuxX64Archive or LinuxArm64Archive))
             throw new ArgumentException("Unsupported update platform.", nameof(archive));
         using var request = new HttpRequestMessage(HttpMethod.Get, Latest);
         request.Headers.UserAgent.ParseAdd("MusicSorter-Updater/1.0");

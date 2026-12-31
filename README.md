@@ -1,5 +1,5 @@
 # Music Sorter
-Music-library sorting for Windows, with a native macOS development build. The app uses .NET 11 and Avalonia and does not require a server.
+Music-library sorting for Windows x64, macOS Apple Silicon and Linux x64/ARM64. The app uses .NET 11 and Avalonia and does not require a server.
 
 ## Workflow
 1. Create or open a named profile. Setup uses two steps: choose one or more input folders and one separate output folder, then choose the path pattern and save. For example: `{artistInitial}/{artist}/{year}/{title}`.
@@ -74,6 +74,35 @@ One-time repository setup:
   genuine promotion into `main`. The branch-policy workflow is in effect once
   it reaches `main`. Enable the required checks only after they can report,
   to avoid locking the bootstrap promotion.
+
+## Linux
+
+Use a glibc desktop such as Ubuntu 24.04 with X11 or XWayland. The archive
+includes .NET 11. Keep the extracted files together. No FUSE or system SDK
+is needed. Minimal desktops need [Avalonia X11 libraries](https://docs.avaloniaui.net/docs/deployment/docker),
+fonts, [native .NET dependencies](https://learn.microsoft.com/en-us/dotnet/core/install/linux-ubuntu-install)
+and xdg-utils to open browser links. Chromaprint is optional and separate.
+
+Run `uname -m`. Download **music-sorter-linux-x64.tar.gz** for x86_64 or
+**music-sorter-linux-arm64.tar.gz** for aarch64, plus **SHA256SUMS.txt**
+from the [same stable release](https://github.com/ralphschuler/music-sorter/releases/latest).
+In that directory run the following commands (replace x64 with arm64 for aarch64).
+
+```bash
+file=music-sorter-linux-x64.tar.gz
+grep -F "  $file" SHA256SUMS.txt | sha256sum --check - &&
+  mkdir music-sorter-new &&
+  tar -xzf "$file" -C music-sorter-new &&
+  ./music-sorter-new/MusicSorter/MusicSorter
+```
+
+These archives are unsigned. Checksums detect corruption. Stable builds offer
+the matching browser download under **Profiles → Updates**. Close the old app
+and repeat the steps in a fresh directory. Linux has no in-place installer.
+
+Avalonia Desktop and Velopack use MIT licenses. TagLibSharp 2.3.0 is a separate,
+replaceable DLL under LGPL-2.1-only ([source](https://github.com/mono/taglib-sharp/tree/TaglibSharp-2.3.0.0)).
+Third-party licenses do not grant a license to the application itself.
 
 ## Desktop updates
 
