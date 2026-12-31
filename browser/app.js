@@ -4,6 +4,7 @@ const $ = (s) => document.querySelector(s);
 if (supported(window)) {
   $("#unsupported").hidden = true;
   $("main").hidden = false;
+  setupKey();
   start();
 }
 
@@ -144,4 +145,40 @@ function start() {
       );
     }
   });
+}
+
+function setupKey() {
+  const name = "music-sorter:acoustid:application-key";
+  const field = $("#api-key");
+  const status = $("#key-status");
+  const save = $("#save-key");
+
+  function update(operation) {
+    try {
+      if (operation === "save") {
+        const value = field.value.trim();
+        if (!value) {
+          status.textContent = "Enter a key to save.";
+          return;
+        }
+        localStorage.setItem(name, value);
+      } else if (operation === "delete") {
+        localStorage.removeItem(name);
+      }
+      const saved = localStorage.getItem(name) !== null;
+      save.textContent = saved ? "Replace key" : "Save key";
+      status.textContent = saved ? "Key saved in this browser." : "No key saved.";
+    } catch {
+      status.textContent = "Cannot access local storage. Check browser settings.";
+    } finally {
+      field.value = "";
+    }
+  }
+
+  save.onclick = () => update("save");
+  $("#delete-key").onclick = () => update("delete");
+  window.addEventListener("storage", (event) => {
+    if (event.key === name || event.key === null) update();
+  });
+  update();
 }
