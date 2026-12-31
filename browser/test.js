@@ -109,6 +109,25 @@ test("static entry, unsupported view, recursive scan and verified export", async
     };
   });
   await page.reload();
+  const keyName = "music-sorter:acoustid:application-key";
+  const readKey = () => page.evaluate((k) => localStorage.getItem(k), keyName);
+  for (const key of ["fixture-first", "fixture-replacement"]) {
+    await page.click("#settings summary");
+    await page.fill("#api-key", key);
+    assert.notEqual(await readKey(), key);
+    await page.click("#save-key");
+    assert.equal(await page.inputValue("#api-key"), "");
+    await page.reload();
+    assert.equal(await readKey(), key);
+    assert.equal(await page.inputValue("#api-key"), "");
+    assert.match(await page.textContent("#key-status"), /Key saved/);
+    assert.equal(await page.locator("#profiles option").count(), 1);
+  }
+  await page.click("#settings summary");
+  await page.click("#delete-key");
+  await page.reload();
+  assert.equal(await readKey(), null);
+  assert.match(await page.textContent("#key-status"), /No key saved/);
   const original = await page.evaluate(async () => {
     const dir = await (
       await showDirectoryPicker({ mode: "read" })

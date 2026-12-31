@@ -113,6 +113,21 @@
       All audio stays on this device. Local tags and SHA-256 only. No uploads,
       online lookup or audio fingerprinting. Scan again after folder changes.
     </p>
+    <details id="settings">
+      <summary>Settings · AcoustID key</summary>
+      <p id="key-help">
+        Optional storage only. Web lookup is unavailable. This app never sends
+        your key. Saving keeps it in plain text in this browser’s local storage.
+        Other pages on the same origin can read it. Avoid shared devices.
+      </p>
+      <label>AcoustID application key
+        <input id="api-key" type="password" autocomplete="off"
+          spellcheck="false" aria-describedby="key-help" />
+      </label>
+      <button id="save-key">Save key</button>
+      <button id="delete-key">Delete key</button>
+      <p id="key-status" role="status"></p>
+    </details>
     <section>
       <small>01 · LOCAL FOLDERS</small>
       <button id="add">Add input (read only)</button>
